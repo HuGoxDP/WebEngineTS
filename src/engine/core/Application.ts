@@ -769,6 +769,12 @@ export class Application {
         // Queued texture releases belong to the loop that would have run them.
         TextureRelease._clear();
 
+        // Pending mesh rebuilds are static state too: a write made after the
+        // last flush holds its renderer and its mesh alive until the next
+        // draw, and the next Application in this realm is not the one that
+        // would make it. The hook that installed them is gone with the loop.
+        MeshRenderer._resetDirty();
+
         // Release the graphics context
         this._backend.dispose();
 
@@ -1130,6 +1136,10 @@ export class Application {
      * before calling in (decision D12).
      */
     public _renderOne(camera: Camera): void {
+        // A mesh write is only marked dirty, so a draw that skips the flush
+        // would hand the backend the geometry of the last frame. `_render`
+        // flushes before its own pass; this covers the on-demand path.
+        MeshRenderer._flushDirty();
         const target = camera.targetTexture;
         if (target === null) {
             this._backend.renderScene(SceneManager.activeScene, camera, null);
