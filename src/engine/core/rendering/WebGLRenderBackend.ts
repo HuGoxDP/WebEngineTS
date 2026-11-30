@@ -3,6 +3,7 @@ import { RenderSettings } from "../RenderSettings";
 import { CameraClearFlags } from "../components/Camera";
 import { PostProcessing } from "../postprocessing/PostProcessing";
 import { ShaderWarmup } from "./ShaderWarmup";
+import { LayerCulling } from "./LayerCulling";
 import {
     GraphicsAPI, GraphicsPowerPreference,
 } from "./RenderBackend";
@@ -221,8 +222,18 @@ export class WebGLRenderBackend implements RenderBackend {
         const threeScene = scene._internalThreeScene;
         const threeCamera = camera._internalThreeCamera;
         if (!threeCamera) return;
-        if (target === null) return this._renderToSurface(scene, camera, threeScene, threeCamera);
-        return this._renderToTarget(scene, camera, target, threeScene, threeCamera);
+        // D1/D4: the camera's cullingMask reaches three.js as per-render
+        // visibility of the tracked render objects, hidden for exactly this
+        // one render — never as three `Layers`, so lights reach the render
+        // under any mask. The wrap covers both paths, post-processing passes
+        // included; `warmup` stays outside (it must compile everything).
+        const cullMark = LayerCulling._hideOutside(camera.cullingMask);
+        try {
+            if (target === null) this._renderToSurface(scene, camera, threeScene, threeCamera);
+            else this._renderToTarget(scene, camera, target, threeScene, threeCamera);
+        } finally {
+            LayerCulling._restore(cullMark);
+        }
     }
 
     /**

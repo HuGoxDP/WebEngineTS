@@ -597,6 +597,14 @@ export class Camera extends Behaviour {
      * The layer mask that determines which objects this camera renders.
      *
      * @remarks Equivalent to Unity's `Camera.cullingMask`.
+     *
+     * A renderer is drawn by this camera only when `(cullingMask & (1 << gameObject.layer)) !== 0`,
+     * on the screen path and into a {@link targetTexture} alike. Lights, transforms and cameras are
+     * never culled — a `cullingMask` of `0` leaves an unlit-black frame, not an unlit one — and a
+     * renderer this camera culls is invisible for this camera's render only, so it also casts no
+     * shadow in it while still drawing for every other camera. `layer` and the mask are read at
+     * render time, so assigning either between frames shows in the next one. The default
+     * (`0xFFFFFFFF`, all 32 layers) draws everything, exactly as before.
      */
     @SerializedField()
     public get cullingMask(): number {
