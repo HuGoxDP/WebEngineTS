@@ -15,6 +15,7 @@ import {
 import { Serializable, SerializedField } from "../reflection/Decorators";
 import { FieldType } from "../reflection/Types";
 import type { GameObject } from "../GameObject";
+import { LayerCulling, type LayerCullable } from "../rendering/LayerCulling";
 
 /** A timed burst of particles emitted in a single frame. */
 export class ParticleBurst {
@@ -55,7 +56,7 @@ export class ParticleBurst {
 // `Gradient` and `Bursts` on 2026-09-09, so a system now comes back with the
 // shape it was authored with rather than a bare emitter.
 @Serializable({ typeName: "ParticleSystem", category: "Effects" })
-export class ParticleSystem extends Behaviour {
+export class ParticleSystem extends Behaviour implements LayerCullable {
 
     // ==================== STATIC REGISTRY ====================
 
@@ -296,6 +297,7 @@ export class ParticleSystem extends Behaviour {
     }
 
     protected override onDestroy(): void {
+        LayerCulling._untrack(this);
         ParticleSystem._activeInstances.delete(this);
         if (this._points) {
             this.transform._removeInternalChild(this._points);
@@ -305,6 +307,15 @@ export class ParticleSystem extends Behaviour {
         this._material?.dispose();
         this._geometry = null;
         this._material = null;
+    }
+
+    /**
+     * @internal
+     * The three object a camera's culling mask hides for this system — the
+     * `THREE.Points` built in `_buildPoints`.
+     */
+    public _layerCullObject(): THREE.Object3D | null {
+        return this._points;
     }
 
     // ==================== PRIVATE: ALLOCATION ====================
@@ -356,6 +367,7 @@ export class ParticleSystem extends Behaviour {
         this._points = new THREE.Points(this._geometry, this._material);
         this._points.frustumCulled = false;
         this.transform._addInternalChild(this._points);
+        LayerCulling._track(this);
     }
 
     // ==================== PRIVATE: SIMULATION ====================
