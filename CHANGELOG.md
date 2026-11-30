@@ -70,12 +70,23 @@ the benchmark suite reads this file to decide whether it has to re-measure.
 
 ### Changed
 
+- **`Camera.cullingMask` is honoured — renderers only, and lights never.** Every render of a camera, on the
+  screen path and into a `targetTexture`, skips exactly the renderers whose `1 << gameObject.layer` bit is not
+  in the mask (Unity's rule); layer and mask are read at render time, so changing either between frames shows
+  in the next one, with no new API and no setter on `GameObject.layer`. A renderer a camera culls is invisible
+  for that camera's render only — it is restored immediately after it — so it also casts no shadow in that
+  render, and it keeps drawing for every other camera. Lights, transforms and cameras are never culled: a
+  `cullingMask = 0` leaves a fully black frame, not an unlit one. The default mask (`0xFFFFFFFF`) is the same
+  draw set as before for every camera, **and no measured number changes for content that does not set a mask**:
+  the mask is applied as per-render visibility of the renderers' own objects, not as three.js `Layers`, so no
+  three-state write happens at all. Content that sets a mask draws differently and with fewer draw calls.
+
 - **`RenderBackend.renderScene(scene, camera, target?)` takes a render target, and the interface gains `readPixels(target, x, y, w, h, out)`.**
   A custom backend must implement `readPixels` (answer `false` when it cannot); `target` is optional and the screen
   path is unchanged. The typed material slots that a target can be sampled through — `UnlitMaterial.mainTexture`,
   `StandardMaterial.albedoTexture`, `emissionTexture` — now accept `Texture2D | RenderTexture | null`; the data
   slots (normal, metallic, occlusion, height) stay `Texture2D`, so the type system keeps a target out of them.
-  **Not in this release, and each a follow-up row:** multi-camera screen stacking, `cullingMask`, per-camera LOD
+  **Not in this release, and each a follow-up row:** multi-camera screen stacking, per-camera LOD
   selection, per-camera post-processing, a `RenderTexture` asset with a serialised `Camera.targetTexture`, live
   targets in the Canvas UI, and async/HDR readback.
 
