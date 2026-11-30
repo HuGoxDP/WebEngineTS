@@ -57,6 +57,43 @@ export class LOD implements LODLevel {
 }
 
 /**
+ * One group's state immediately before a per-camera selection, so it can be
+ * put back afterwards.
+ *
+ * A selection is not undone by re-selecting: `_updateLOD` only acts when the
+ * index changes, so a renderer of an inactive level that content enabled by
+ * hand would keep the level's `enabled` value for the rest of the run. The
+ * snapshot records what the renderers themselves held.
+ *
+ * @internal — engine-only; never part of the public API surface.
+ */
+export interface LODSelectionRecord {
+    /** The group that was selected for. A destroyed one is skipped. */
+    group: LODGroup;
+
+    /** The group's index before the selection, `-1` when it was culled. */
+    previousIndex: number;
+
+    /** What each of the group's renderers had enabled, before the selection. */
+    enabled: Map<Renderer, boolean>;
+}
+
+/**
+ * What a per-camera selection displaced: the groups whose index changed, each
+ * with its previous index and its renderers' previous `enabled` values, in
+ * selection order.
+ *
+ * @remarks
+ * `null` when no group changed, so a frame in which nothing is selected
+ * allocates nothing.
+ *
+ * @internal — engine-only; never part of the public API surface.
+ */
+export interface LODSelectionToken {
+    records: LODSelectionRecord[];
+}
+
+/**
  * Selects which of several detail levels to display based on how large the
  * object appears on screen, disabling the others (and culling entirely when the
  * object is smaller than the lowest level's threshold).
@@ -68,7 +105,11 @@ export class LOD implements LODLevel {
  * Equivalent to Unity's `UnityEngine.LODGroup`. Levels are ordered from highest
  * detail (largest {@link LOD.screenRelativeTransitionHeight}) to lowest; the
  * screen-relative height is `size / frustumHeightAtDistance`, matching Unity's
- * definition. Selection runs once per frame against {@link Camera.main}.
+ * definition. The frame's selection runs once per frame against
+ * {@link Camera.main}, and a camera that renders into a target selects its own
+ * level for its own draw — {@link LODGroup._selectFor} — putting the previous
+ * state back afterwards, so the state left behind the frame is the screen
+ * camera's.
  *
  * @example
  * ```ts
@@ -106,6 +147,78 @@ export class LODGroup extends Behaviour {
     /** @internal */
     public static _reset(): void {
         LODGroup._activeInstances.clear();
+    }
+
+    /**
+     * @internal
+     * Selects every active group for `camera` and returns what that displaced,
+     * or `null` when no group changed.
+     *
+     * @remarks
+     * The per-camera half of the frame (C6r3, decisions D2–D4): a camera that
+     * renders into a target measures the object against its own position and
+     * field of view, so the target shows that camera's level rather than the
+     * one {@link LODGroup._updateAll} picked for `Camera.main`. A scene with no
+     * target camera never calls this, and the camera's surface draw keeps the
+     * frame's selection (U-5).
+     */
+    public static _selectFor(camera: Camera): LODSelectionToken | null {
+        if (LODGroup._activeInstances.size === 0) return null;
+        const records: LODSelectionRecord[] = [];
+        for (const group of LODGroup._activeInstances) {
+            if (!group.isActiveAndEnabled) continue;
+            const index = group._evaluateIndex(camera);
+            // No change, no snapshot: a group at its own level allocates nothing.
+            if (index === group._currentIndex) continue;
+            records.push({
+                group,
+                previousIndex: group._currentIndex,
+                enabled: LODGroup._snapshotEnabled(group),
+            });
+            group._applyVisibility(index);
+            group._currentIndex = index;
+        }
+        return records.length === 0 ? null : { records };
+    }
+
+    /**
+     * @internal
+     * Puts back what a {@link LODGroup._selectFor} selection displaced.
+     *
+     * @remarks
+     * Restore is a snapshot, not a re-selection (D2), so a renderer of an
+     * inactive level that content enabled by hand comes back enabled. Records
+     * are applied newest first, so for a renderer shared by two groups the value
+     * the first selection recorded is the one that survives (D4). A group or a
+     * renderer destroyed while the camera was drawing is skipped, so a render
+     * that tears down content does not make restore fail (D3).
+     */
+    public static _restoreSelection(token: LODSelectionToken | null): void {
+        if (token === null) return;
+        for (let i = token.records.length - 1; i >= 0; i--) {
+            const record = token.records[i];
+            if (!record.group.exists()) continue;
+            for (const [renderer, value] of record.enabled) {
+                if (renderer != null && renderer.exists()) renderer.enabled = value;
+            }
+            record.group._currentIndex = record.previousIndex;
+        }
+    }
+
+    /**
+     * @internal
+     * Records what the group's renderers have enabled right now, one entry per
+     * renderer: the first level's value is the one kept when two levels of the
+     * same group share a renderer.
+     */
+    private static _snapshotEnabled(group: LODGroup): Map<Renderer, boolean> {
+        const enabled = new Map<Renderer, boolean>();
+        for (const lod of group._lods) {
+            for (const renderer of lod.renderers) {
+                if (renderer != null && !enabled.has(renderer)) enabled.set(renderer, renderer.enabled);
+            }
+        }
+        return enabled;
     }
 
     /**
@@ -262,11 +375,21 @@ export class LODGroup extends Behaviour {
         return -1;
     }
 
-    /** @internal Evaluates and applies the active level for the given camera. */
-    private _updateLOD(cam: Camera): void {
+    /**
+     * @internal
+     * The index `cam` selects for this group, without applying it.
+     * The one measurement rule, shared by the frame's per-camera pass and
+     * {@link LODGroup._updateLOD}.
+     */
+    private _evaluateIndex(cam: Camera): number {
         const distance = Vector3.distance(cam.transform.position, this.transform.position);
         const relativeHeight = LODGroup.computeRelativeHeight(this.size, distance, cam.fieldOfView);
-        const index = this._selectIndex(relativeHeight);
+        return this._selectIndex(relativeHeight);
+    }
+
+    /** @internal Evaluates and applies the active level for the given camera. */
+    private _updateLOD(cam: Camera): void {
+        const index = this._evaluateIndex(cam);
         if (index !== this._currentIndex) {
             this._applyVisibility(index);
             this._currentIndex = index;

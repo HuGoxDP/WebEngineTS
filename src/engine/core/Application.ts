@@ -1087,6 +1087,10 @@ export class Application {
      * With no target anywhere this is exactly the previous sequence — the same
      * camera, the same single `renderScene(scene, camera)` — so no existing
      * content sees a different frame.
+     *
+     * LOD selection follows the same order (C6r3): each target camera selected
+     * its own level and restored it, and the screen camera's selection is what
+     * the frame leaves behind.
      */
     private _render(): void {
         const scene = SceneManager.activeScene;
@@ -1100,14 +1104,26 @@ export class Application {
 
         // 1. Targets first, ascending depth: a target may be sampled by what the
         // screen camera draws next, so it has to hold this frame's image by then.
+        // Each target camera drew its own LOD selection and restored it.
+        let drewTarget = false;
         for (const cam of Camera.allCameras) {
-            if (cam.targetTexture !== null) this._renderOne(cam);
+            if (cam.targetTexture !== null) {
+                this._renderOne(cam);
+                drewTarget = true;
+            }
         }
 
         // 2. The screen camera: Camera.main's rule over cameras without a target.
         const screenCamera = Camera._screenCamera();
 
         if (screenCamera !== null) {
+            // The target pass restored `Camera.main`'s selection, so without this
+            // the screen draw would show main's level and leave it behind. When
+            // the screen camera is another camera, select for it and leave it:
+            // its draw and the state after the frame are then its own (D2a).
+            // With no target anywhere this is not reached, and the frame's
+            // selection — already main's — stands.
+            if (drewTarget && screenCamera !== Camera.main) LODGroup._selectFor(screenCamera);
             this._backend.renderScene(scene, screenCamera);
         } else {
             // No camera for the surface - render dark blue so the user knows the engine is alive
@@ -1155,7 +1171,15 @@ export class Application {
             camera._targetPixelSize = size;
             camera._updateAspectFromViewport();
         }
-        this._backend.renderScene(SceneManager.activeScene, camera, target);
+        // A target camera draws its own level, measured against itself, and the
+        // previous selection is put back afterwards so the frame still ends on
+        // the screen camera's (AC-6, C6r3 D1).
+        const token = LODGroup._selectFor(camera);
+        try {
+            this._backend.renderScene(SceneManager.activeScene, camera, target);
+        } finally {
+            LODGroup._restoreSelection(token);
+        }
     }
 
     // ==================== SHADER WARMUP ====================
