@@ -70,6 +70,15 @@ the benchmark suite reads this file to decide whether it has to re-measure.
 
 ### Changed
 
+- **`estimatedRenderTargetVramBytes` now counts the cube render target of an equirectangular skybox (E-V4a).**
+  A skybox built with `Cubemap.fromEquirectangular` makes three.js allocate a cube target for the background — six
+  H×H RGBA faces, with a full mip chain when the source generates mipmaps — and keep it cached between passes. The
+  report's render-target figure used to call that zero (2 GiB for the 8192×4096 panorama of Benchscene3). The term is
+  tied to `RenderSettings.skybox`, so a cubemap that is not the skybox, a six-face cubemap, a compressed (KTX2)
+  panorama's flat target and a disposed or destroyed cubemap each count what the GPU actually holds; the panorama
+  itself is still counted exactly once, in `estimatedTextureVramBytes`, and is not moved. **The measured number
+  changes for content with an equirectangular skybox — compare only within one build.**
+
 - **`RenderBackend.renderScene(scene, camera, target?)` takes a render target, and the interface gains `readPixels(target, x, y, w, h, out)`.**
   A custom backend must implement `readPixels` (answer `false` when it cannot); `target` is optional and the screen
   path is unchanged. The typed material slots that a target can be sampled through — `UnlitMaterial.mainTexture`,
