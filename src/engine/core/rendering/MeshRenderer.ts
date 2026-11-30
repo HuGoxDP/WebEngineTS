@@ -343,6 +343,21 @@ export class MeshRenderer extends Renderer {
     }
 
     /**
+     * Drops every pending rebuild without rebuilding, for shutdown.
+     *
+     * @remarks
+     * The set is static state, like the registries the other modules reset
+     * from {@link Application.dispose}: a mesh write made after the last flush
+     * would otherwise keep its renderer — and the whole scene behind it —
+     * alive for whoever runs in the same realm next.
+     *
+     * @internal
+     */
+    public static _resetDirty(): void {
+        MeshRenderer._dirtyRenderers.clear();
+    }
+
+    /**
      * Default material used when no material is assigned.
      * White standard material — more useful for debugging than magenta.
      *

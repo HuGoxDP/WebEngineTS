@@ -70,6 +70,16 @@ the benchmark suite reads this file to decide whether it has to re-measure.
 
 ### Changed
 
+- **A camera that renders into a target selects its own LOD level.** Every target camera used to be drawn with the
+  level `LODGroup._updateAll()` had picked for `Camera.main`, because selection runs once per frame before the render
+  pass and was never revisited per camera. A target camera now measures the group against its own position and field
+  of view for its own draw — a monitor beside the group shows the near level while the screen camera, far away, still
+  shows the far one — and the previous selection is put back immediately afterwards, so the frame still ends on the
+  screen camera's level. The level's renderers are switched for that draw only, and `recalculate()` and the
+  once-per-frame `_updateAll()` are unchanged, so **no measured number changes for content without a target camera**,
+  which selects exactly as before. Content with a `LODGroup` and a `targetTexture` draws other levels into the target,
+  and therefore other triangle counts. Pinned by `tests/LODGroupTargetCamera.test.ts`.
+
 - **`Camera.cullingMask` is honoured — renderers only, and lights never.** Every render of a camera, on the
   screen path and into a `targetTexture`, skips exactly the renderers whose `1 << gameObject.layer` bit is not
   in the mask (Unity's rule); layer and mask are read at render time, so changing either between frames shows
@@ -95,8 +105,8 @@ the benchmark suite reads this file to decide whether it has to re-measure.
   path is unchanged. The typed material slots that a target can be sampled through — `UnlitMaterial.mainTexture`,
   `StandardMaterial.albedoTexture`, `emissionTexture` — now accept `Texture2D | RenderTexture | null`; the data
   slots (normal, metallic, occlusion, height) stay `Texture2D`, so the type system keeps a target out of them.
-  **Not in this release, and each a follow-up row:** multi-camera screen stacking, per-camera LOD
-  selection, per-camera post-processing, a `RenderTexture` asset with a serialised `Camera.targetTexture`, live
+  **Not in this release, and each a follow-up row:** multi-camera screen stacking, per-camera
+  post-processing, a `RenderTexture` asset with a serialised `Camera.targetTexture`, live
   targets in the Canvas UI, and async/HDR readback.
 
 - **`MeshFilter.sharedMesh` is an alias of the instance after `mesh` is read (Unity parity, M0.2hr4).** Reading
@@ -127,6 +137,14 @@ the benchmark suite reads this file to decide whether it has to re-measure.
   the editor reads the static one.
 
 ### Fixed
+
+- **`Camera.render()` draws a mesh edited in the same frame.** Since a mesh data write became deferred — it only
+  marks its renderer dirty — an on-demand render synced transforms but never flushed, so it handed the backend the
+  geometry of the previous frame: the editor's Scene view and a `Camera.render()` preview in the same frame as an
+  edit both drew the old mesh, a regression introduced inside this release. Every draw now flushes pending rebuilds
+  first, with exactly one rebuild per edit and none without one, and `Application.dispose()` clears the pending set
+  beside the other module resets, so a write made after the last flush no longer holds its scene alive. Pinned by
+  `tests/OnDemandRenderMeshFlush.test.ts`.
 
 - **A MeshRenderer draws whatever mesh its MeshFilter holds, whenever it arrives.** Assigning `filter.mesh = m` now stores the reference and draws it (Unity's setter semantics — the clone happens on the first *read*, not on assignment); a mesh assigned after the renderer was added, or while the GameObject was inactive, draws as soon as it is there — the Kepler swept-area sectors, built exactly that way, are visible again. Edits through `filter.mesh` reach the screen without any manual `updateMesh()` call, setting either mesh property to `null` undraws, and replacing a mesh destroys the instance the filter owned instead of leaking it. Shared meshes are never destroyed by a swap, and assigning the filter's own instance back — `filter.mesh = filter.mesh` or `filter.sharedMesh = filter.mesh` — keeps it alive instead of destroying the mesh being stored (M0.2hr1). Pinned by `tests/MeshFilterMesh.test.ts`.
 
