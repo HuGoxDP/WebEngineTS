@@ -99,8 +99,14 @@ function formatChannels(format: number): number {
     }
 }
 
-/** @internal Bytes per channel for a THREE data type. */
-function typeBytesPerChannel(type: number): number {
+/**
+ * @internal Bytes per channel for a THREE data type.
+ *
+ * Exported within the engine (for `Cubemap._estimateCubeTargetVramBytes`);
+ * like everything in this module it is never re-exported from the public
+ * barrel (index.ts).
+ */
+export function typeBytesPerChannel(type: number): number {
     switch (type) {
         case THREE.ByteType:
         case THREE.UnsignedByteType:

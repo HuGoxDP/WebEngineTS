@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { EngineObject } from "../EngineObject.ts";
 import { FilterMode, type ITextureReferent, type Texture } from "./Texture.ts";
 import { Texture2D } from "./Texture2D.ts";
-import { estimateThreeTextureVramBytes } from "./_TextureMemory.ts";
+import { estimateThreeTextureVramBytes, typeBytesPerChannel } from "./_TextureMemory.ts";
 import { TextureRelease } from "./TextureRelease.ts";
 
 /**
@@ -428,6 +428,12 @@ export class Cubemap extends EngineObject implements ITextureReferent {
      * source still points at it.
      */
     public dispose(): void {
+        // Three frees the background cube target on the handle's dispose
+        // event, so the cached size must not outlive this call: a disposed
+        // cubemap still assigned as skybox estimates 0.
+        this._srcWidth = 0;
+        this._srcHeight = 0;
+
         if (this._borrowedFrom) {
             this._borrowedFrom._removeReferent(this);
             this._borrowedFrom = null;
@@ -483,6 +489,34 @@ export class Cubemap extends EngineObject implements ITextureReferent {
         return estimateThreeTextureVramBytes(
             this._threeTexture, this._srcWidth, this._srcHeight, 6,
         );
+    }
+
+    /**
+     * @internal
+     * Estimates the VRAM of the cube render target three.js builds for the
+     * background of an equirectangular skybox: six H×H RGBA faces, where H is
+     * the panorama height, with a full mip chain (×4/3) when the source
+     * handle generates mipmaps.
+     *
+     * @remarks
+     * The target exists for a borrowed {@link Texture2D} source as well —
+     * three builds it from the clone, which shares the one GPU upload. The
+     * target's format stays RGBA; the source's channel width (half-float
+     * panoramas count 8 bytes per texel) is what varies. A 6-face cube has no
+     * such target, and neither has a cubemap whose cached size is gone
+     * ({@link dispose}) or that no longer exists.
+     *
+     * **NEVER use in user-facing code.**
+     */
+    public _estimateCubeTargetVramBytes(): number {
+        if (!this._isEquirectangular) return 0;
+        if (this._srcHeight <= 0) return 0;
+        if (!this.exists()) return 0;
+
+        const handle = this._threeTexture;
+        const bytesPerTexel = 4 * typeBytesPerChannel(handle.type);
+        const mipFactor = handle.generateMipmaps ? 4 / 3 : 1;
+        return Math.round(6 * this._srcHeight * this._srcHeight * bytesPerTexel * mipFactor);
     }
 
     /**
