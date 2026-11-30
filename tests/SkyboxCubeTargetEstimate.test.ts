@@ -1,5 +1,14 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import * as THREE from "three";
+// Type-only: erased at emit (and by Vitest's esbuild pass), so these add no
+// runtime import and cannot disturb the stub-before-import ordering below. The
+// values still come from the dynamic `const { ... } = await import(...)`
+// destructuring further down; a destructured dynamic binding is a value binding,
+// which is why it cannot itself be used as a type — hence the aliases, since a
+// plain `import type { Cubemap }` collides with that local `const` (TS2440).
+import type { Cubemap as CubemapType } from "../src/engine/core/graphics/Cubemap";
+import type { Texture2D as Texture2DType } from "../src/engine/core/graphics/Texture2D";
+import type { FilterMode as FilterModeType } from "../src/engine/core/graphics/Texture";
 
 /**
  * E-V4a (DW-1.1..DW-1.6, AC-7 / U-6): three.js allocates a cube render target
@@ -114,7 +123,7 @@ const textureBytes = (): number =>
     MemoryProfiler.snapshot().renderer!.estimatedTextureVramBytes;
 
 /** A decoded panorama in the shape an asset load hands one over. */
-function decodedPanorama(type: THREE.TextureDataType, filterMode: FilterMode): Texture2D {
+function decodedPanorama(type: THREE.TextureDataType, filterMode: FilterModeType): Texture2DType {
     const tex = new THREE.Texture({ width: PANO_W, height: PANO_H } as unknown as HTMLImageElement);
     tex.type = type;
     tex.needsUpdate = true;
@@ -130,7 +139,7 @@ function decodedPanorama(type: THREE.TextureDataType, filterMode: FilterMode): T
  * the GPU keeps it compressed, and a compressed source never generates mipmaps
  * for the cube target whatever its own mip chain.
  */
-function compressedPanorama(width = PANO_W, height = PANO_H): Texture2D {
+function compressedPanorama(width = PANO_W, height = PANO_H): Texture2DType {
     const tex = new THREE.CompressedTexture(
         [{ data: new Uint8Array(8), width, height }] as unknown as ImageData[],
         width,
@@ -143,7 +152,7 @@ function compressedPanorama(width = PANO_W, height = PANO_H): Texture2D {
 }
 
 /** Frees what a test made, so the next one starts from an empty registry. */
-function cleanup(skybox: Cubemap | null, source: Texture2D | null): void {
+function cleanup(skybox: CubemapType | null, source: Texture2DType | null): void {
     RenderSettings.skybox = null;
     if (skybox && skybox.exists()) skybox.destroyImmediate();
     if (source && source.exists()) source.destroyImmediate();
