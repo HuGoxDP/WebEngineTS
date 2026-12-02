@@ -70,6 +70,8 @@ the benchmark suite reads this file to decide whether it has to re-measure.
 
 ### Changed
 
+- **Every pre-linked scenario script is imported and available at `awake` time, and a broken script is reported once with its path.** `Scenario.run()` now imports every script the scenario carries — the entry first, the rest in sorted path order, each module once — before calling the entry's `awake()`, so a component whose script nobody statically imports (the shape every Library add produces) resolves on the platform instead of becoming a `MissingComponent`. A non-entry script that throws at evaluation is caught and reported once as `[Scenario] Script "<path>" failed to load: <message>`, and the scenario still runs; its components stay `MissingComponent`. Scenarios that ship an unused broken script now surface that `console.error` where they used to say nothing. Pinned by `tests/ScenarioScriptRegistration.test.ts` and `tests/ScenarioScriptRegistrationParity.test.ts`.
+
 - **A camera that renders into a target selects its own LOD level.** Every target camera used to be drawn with the
   level `LODGroup._updateAll()` had picked for `Camera.main`, because selection runs once per frame before the render
   pass and was never revisited per camera. A target camera now measures the group against its own position and field
