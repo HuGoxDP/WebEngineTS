@@ -399,6 +399,26 @@ export class ScriptableBehaviour extends Behaviour {
 
     /**
      * @internal
+     * Called by the engine's Start pass (via `GameObject._systemStart`),
+     * before any Update of the frame.
+     */
+    public _systemStart(): void {
+        if (!this.exists() || !this.gameObject.activeInHierarchy) return;
+        if (!this._lifecycleAllowed()) return;
+
+        if (!ScriptableBehaviour.isolateCallbackErrors) {
+            this._runStart();
+            return;
+        }
+        try {
+            this._runStart();
+        } catch (error) {
+            this._onCallbackError("start", error);
+        }
+    }
+
+    /**
+     * @internal
      * Called by the engine's update loop (via `GameObject._systemUpdate`).
      *
      * Handles the Start-before-first-Update guarantee, then runs Update,
@@ -473,14 +493,32 @@ export class ScriptableBehaviour extends Behaviour {
         }
     }
 
+    private _runStart(): void {
+        if (!this.enabled || this._started) return;
+
+        CoroutineRunner._deferDepth++;
+        try {
+            this.start();
+        } finally {
+            CoroutineRunner._deferDepth--;
+        }
+
+        this._started = true;
+    }
+
     private _runUpdate(): void {
         if (this.enabled) {
-            if (!this._started) {
-                this.start();
-                this._started = true;
-            }
+            CoroutineRunner._deferDepth++;
+            try {
+                if (!this._started) {
+                    this.start();
+                    this._started = true;
+                }
 
-            this.update();
+                this.update();
+            } finally {
+                CoroutineRunner._deferDepth--;
+            }
         }
 
         // Ticked whatever `enabled` says, after user Update (Unity order).

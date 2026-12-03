@@ -1115,6 +1115,34 @@ export class GameObject extends EngineObject {
 
     /**
      * @internal
+     * Runs the Start pass on this GameObject and its children.
+     * Called by {@link Scene._update} before any Update pass.
+     *
+     * @param order - the execution order this pass runs, or `null` for all.
+     * @param walk - the walk this call belongs to.
+     */
+    public _systemStart(order: number | null = null, walk: number = _beginUpdateWalk()): void {
+        if (!this._activeSelf) return;
+
+        if (this._ranInWalk !== walk) {
+            this._ranInWalk = walk;
+            for (const component of this._components) {
+                if (!(component instanceof ScriptableBehaviour)) continue;
+                if (order !== null && getExecutionOrder(component) !== order) continue;
+                component._systemStart();
+            }
+        }
+
+        const transform = this.transform;
+        const children = transform._lendChildren();
+        for (let i = 0; i < children.length; i++) {
+            const child = children[i];
+            if (GameObject._isLiveChild(transform, child)) child.gameObject._systemStart(order, walk);
+        }
+    }
+
+    /**
+     * @internal
      * Runs the Update loop on this GameObject and its children.
      * Called by {@link Scene._update} for root objects.
      *

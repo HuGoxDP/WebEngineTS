@@ -129,6 +129,7 @@ export class Coroutine {
     /** @internal */ public _isFinished: boolean = false;
     /** @internal */ public _waitElapsed: number = 0;
     /** @internal */ public _finishedAtTickStart: boolean = false;
+    /** @internal */ public _deferUpdateTick: boolean = false;
 
     /** @internal */
     constructor(iterator: Generator<YieldInstruction, void, void>) {
@@ -162,6 +163,9 @@ type TickPhase = 0 | 1 | 2;
  */
 export class CoroutineRunner {
 
+    /** Depth of the start/update callback window; a coroutine started inside it skips one Update tick. */
+    public static _deferDepth: number = 0;
+
     /** Active coroutines. */
     private _coroutines: Coroutine[] = [];
 
@@ -179,6 +183,7 @@ export class CoroutineRunner {
         // Advance to first yield immediately (Unity behaviour)
         this._advance(co);
         if (!co._isFinished) {
+            if (CoroutineRunner._deferDepth > 0) co._deferUpdateTick = true;
             this._coroutines.push(co);
         }
         return co;
@@ -283,7 +288,15 @@ export class CoroutineRunner {
 
         if (phase === TICK_FIXED_UPDATE) return y instanceof WaitForFixedUpdate;
 
-        if (phase === TICK_LATE_UPDATE) return y instanceof WaitForEndOfFrame;
+        if (phase === TICK_LATE_UPDATE) {
+            co._deferUpdateTick = false;
+            return y instanceof WaitForEndOfFrame;
+        }
+
+        if (co._deferUpdateTick) {
+            co._deferUpdateTick = false;
+            return false;
+        }
 
         if (y === null || y === undefined) return true;
 
