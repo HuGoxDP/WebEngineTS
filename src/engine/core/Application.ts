@@ -1106,11 +1106,9 @@ export class Application {
         // 1. Targets first, ascending depth: a target may be sampled by what the
         // screen camera draws next, so it has to hold this frame's image by then.
         // Each target camera drew its own LOD selection and restored it.
-        let drewTarget = false;
         for (const cam of Camera.allCameras) {
             if (cam.targetTexture !== null) {
                 this._renderOne(cam);
-                drewTarget = true;
             }
         }
 
@@ -1122,9 +1120,11 @@ export class Application {
             // the screen draw would show main's level and leave it behind. When
             // the screen camera is another camera, select for it and leave it:
             // its draw and the state after the frame are then its own (D2a).
-            // With no target anywhere this is not reached, and the frame's
-            // selection — already main's — stands.
-            if (drewTarget && screenCamera !== Camera.main) LODGroup._selectFor(screenCamera);
+            // This also covers a screen camera left over after `Camera.main`'s
+            // target was destroyed: the target pass found nothing to draw, but
+            // the frame's selection is still main's. With no target anywhere the
+            // screen camera is main and the frame's selection already stands.
+            if (screenCamera !== Camera.main) LODGroup._selectFor(screenCamera);
             this._backend.renderScene(scene, screenCamera);
         } else {
             // No camera for the surface - render dark blue so the user knows the engine is alive
