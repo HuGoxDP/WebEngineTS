@@ -36,6 +36,9 @@ export class PostProcessing {
     private static _boundCamera: THREE.Camera | null = null;
     private static _dirty: boolean = true;
 
+    /** Per-effect `enabled` flags the current pipeline was built from. */
+    private static _builtEnabled: boolean[] = [];
+
     /** Whether post-processing is active this frame. */
     public static get enabled(): boolean { return PostProcessing._enabled; }
     public static set enabled(value: boolean) { PostProcessing._enabled = value; }
@@ -96,6 +99,7 @@ export class PostProcessing {
         const size = renderer.getSize(_tmpSize);
         const needsRebuild =
             PostProcessing._dirty
+            || PostProcessing._enabledChanged()
             || PostProcessing._boundRenderer !== renderer
             || PostProcessing._boundScene !== scene
             || PostProcessing._boundCamera !== camera;
@@ -135,9 +139,19 @@ export class PostProcessing {
         PostProcessing._boundCamera = null;
         PostProcessing._enabled = false;
         PostProcessing._dirty = true;
+        PostProcessing._builtEnabled = [];
     }
 
     // ==================== PRIVATE ====================
+
+    /** True when any effect's `enabled` flag differs from the built pipeline. */
+    private static _enabledChanged(): boolean {
+        if (PostProcessing._builtEnabled.length !== PostProcessing._effects.length) return true;
+        for (let i = 0; i < PostProcessing._effects.length; i++) {
+            if (PostProcessing._effects[i].enabled !== PostProcessing._builtEnabled[i]) return true;
+        }
+        return false;
+    }
 
     private static _buildPipeline(
         renderer: THREE.WebGLRenderer,
@@ -164,6 +178,8 @@ export class PostProcessing {
             }
             composer.addPass(pass);
         }
+
+        PostProcessing._builtEnabled = PostProcessing._effects.map((effect) => effect.enabled);
 
         const outputPass = new OutputPass();
         composer.addPass(outputPass);
