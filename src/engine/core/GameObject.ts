@@ -63,7 +63,21 @@ export class GameObject extends EngineObject {
      * Equivalent to Unity's `GameObject.layer`.
      * Used for rendering, physics, and raycasting filtering.
      */
-    public layer: number = EngineSettings.Layers.DEFAULT;
+    public get layer(): number { return this._layer; }
+
+    public set layer(value: number) {
+        if (value === this._layer) return;
+        this._layer = value;
+        GameObject._onLayerChanged?.(this);
+    }
+
+    /**
+     * @internal
+     * Installed by `Collider`, which is where the physics module is already
+     * loaded. Lets a runtime layer change reach the collision filters without
+     * `GameObject` importing physics.
+     */
+    public static _onLayerChanged: ((go: GameObject) => void) | null = null;
 
     /**
      * The tag of this GameObject.
@@ -75,6 +89,9 @@ export class GameObject extends EngineObject {
     public tag: string = "Untagged";
 
     // ==================== PRIVATE FIELDS ====================
+
+    /** Current layer; written through the `layer` accessor. */
+    private _layer: number = EngineSettings.Layers.DEFAULT;
 
     /** Local active state (independent of parent hierarchy). */
     private _activeSelf: boolean = true;
