@@ -208,7 +208,7 @@ export class WebGLRenderBackend implements RenderBackend {
 
     /** @inheritDoc */
     public setClearColor(color: Color): void {
-        _clearColor.setRGB(color.r, color.g, color.b);
+        _clearColor.setRGB(color.r, color.g, color.b, THREE.SRGBColorSpace);
         this._renderer.setClearColor(_clearColor, color.a);
     }
 
