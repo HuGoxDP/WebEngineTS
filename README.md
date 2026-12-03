@@ -37,7 +37,7 @@ in `dist/`:
 | Output | Format | Three.js | Intended consumer |
 | --- | --- | --- | --- |
 | `WebEngineTS.esm.js` | ES module | external | Bundler-based apps (Angular, Vite, webpack) |
-| `WebEngineTS.cjs.js` | CommonJS | external | Node.js tooling / SSR |
+| `WebEngineTS.cjs` | CommonJS | external | Node.js tooling / SSR |
 | `WebEngineTS.standalone.js` | ES module, **minified** | **bundled** | Browser `<script type="importmap">` (scenario Blob URLs) |
 | `WebEngineTS.d.ts` | Types | — | A single bundled type-declaration file |
 
