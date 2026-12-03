@@ -127,6 +127,8 @@ export class Coroutine {
     /** @internal */ public readonly _iterator: Generator<YieldInstruction, void, void>;
     /** @internal */ public _currentYield: YieldInstruction = null;
     /** @internal */ public _isFinished: boolean = false;
+    /** @internal */ public _waitElapsed: number = 0;
+    /** @internal */ public _finishedAtTickStart: boolean = false;
 
     /** @internal */
     constructor(iterator: Generator<YieldInstruction, void, void>) {
@@ -143,6 +145,11 @@ export class Coroutine {
 
 // ==================== COROUTINE RUNNER ====================
 
+const TICK_FIXED_UPDATE = 0;
+const TICK_UPDATE = 1;
+const TICK_LATE_UPDATE = 2;
+type TickPhase = 0 | 1 | 2;
+
 /**
  * Manages coroutine lifecycle for a single owner (typically a ScriptableBehaviour).
  *
@@ -157,6 +164,9 @@ export class CoroutineRunner {
 
     /** Active coroutines. */
     private _coroutines: Coroutine[] = [];
+
+    /** Snapshot of the active list for one tick, reused across ticks. */
+    private _scratch: Coroutine[] = [];
 
     /**
      * Starts a coroutine from a generator function.
@@ -215,74 +225,7 @@ export class CoroutineRunner {
      * @internal
      */
     public tickUpdate(): void {
-        const dt = Time.deltaTime;
-        const udt = Time.unscaledDeltaTime;
-
-        for (let i = this._coroutines.length - 1; i >= 0; i--) {
-            const co = this._coroutines[i];
-            if (co._isFinished) {
-                this._coroutines.splice(i, 1);
-                continue;
-            }
-
-            const y = co._currentYield;
-
-            // null / undefined → waited one frame, advance
-            if (y === null || y === undefined) {
-                this._advance(co);
-                if (co._isFinished) this._coroutines.splice(i, 1);
-                continue;
-            }
-
-            // WaitForSeconds (scaled)
-            if (y instanceof WaitForSeconds) {
-                y._elapsed += dt;
-                if (y._elapsed >= y._duration) {
-                    this._advance(co);
-                    if (co._isFinished) this._coroutines.splice(i, 1);
-                }
-                continue;
-            }
-
-            // WaitForSecondsRealtime (unscaled)
-            if (y instanceof WaitForSecondsRealtime) {
-                y._elapsed += udt;
-                if (y._elapsed >= y._duration) {
-                    this._advance(co);
-                    if (co._isFinished) this._coroutines.splice(i, 1);
-                }
-                continue;
-            }
-
-            // WaitUntil
-            if (y instanceof WaitUntil) {
-                if (y._predicate()) {
-                    this._advance(co);
-                    if (co._isFinished) this._coroutines.splice(i, 1);
-                }
-                continue;
-            }
-
-            // WaitWhile
-            if (y instanceof WaitWhile) {
-                if (!y._predicate()) {
-                    this._advance(co);
-                    if (co._isFinished) this._coroutines.splice(i, 1);
-                }
-                continue;
-            }
-
-            // Nested Coroutine — wait for it to finish
-            if (y instanceof Coroutine) {
-                if (y._isFinished) {
-                    this._advance(co);
-                    if (co._isFinished) this._coroutines.splice(i, 1);
-                }
-                continue;
-            }
-
-            // WaitForEndOfFrame / WaitForFixedUpdate — handled by other tick methods
-        }
+        this._tick(TICK_UPDATE);
     }
 
     /**
@@ -291,18 +234,7 @@ export class CoroutineRunner {
      * @internal
      */
     public tickLateUpdate(): void {
-        for (let i = this._coroutines.length - 1; i >= 0; i--) {
-            const co = this._coroutines[i];
-            if (co._isFinished) {
-                this._coroutines.splice(i, 1);
-                continue;
-            }
-
-            if (co._currentYield instanceof WaitForEndOfFrame) {
-                this._advance(co);
-                if (co._isFinished) this._coroutines.splice(i, 1);
-            }
-        }
+        this._tick(TICK_LATE_UPDATE);
     }
 
     /**
@@ -311,21 +243,69 @@ export class CoroutineRunner {
      * @internal
      */
     public tickFixedUpdate(): void {
-        for (let i = this._coroutines.length - 1; i >= 0; i--) {
-            const co = this._coroutines[i];
-            if (co._isFinished) {
-                this._coroutines.splice(i, 1);
-                continue;
-            }
-
-            if (co._currentYield instanceof WaitForFixedUpdate) {
-                this._advance(co);
-                if (co._isFinished) this._coroutines.splice(i, 1);
-            }
-        }
+        this._tick(TICK_FIXED_UPDATE);
     }
 
     // ==================== PRIVATE ====================
+
+    /**
+     * One phase tick: runs a snapshot of the active list, then compacts it.
+     * Coroutines started by callbacks during the tick join the list after it.
+     */
+    private _tick(phase: TickPhase): void {
+        const dt = Time.deltaTime;
+        const udt = Time.unscaledDeltaTime;
+
+        this._scratch.length = 0;
+        for (let i = 0; i < this._coroutines.length; i++) {
+            const co = this._coroutines[i];
+            co._finishedAtTickStart = co._isFinished;
+            this._scratch.push(co);
+        }
+
+        for (let i = 0; i < this._scratch.length; i++) {
+            const co = this._scratch[i];
+            if (co._isFinished) continue;
+            if (this._resolves(co, phase, dt, udt)) this._advance(co);
+        }
+
+        let write = 0;
+        for (let i = 0; i < this._coroutines.length; i++) {
+            const co = this._coroutines[i];
+            if (!co._isFinished) this._coroutines[write++] = co;
+        }
+        this._coroutines.length = write;
+    }
+
+    /** Whether the coroutine's current yield resolves in `phase`. */
+    private _resolves(co: Coroutine, phase: TickPhase, dt: number, udt: number): boolean {
+        const y = co._currentYield;
+
+        if (phase === TICK_FIXED_UPDATE) return y instanceof WaitForFixedUpdate;
+
+        if (phase === TICK_LATE_UPDATE) return y instanceof WaitForEndOfFrame;
+
+        if (y === null || y === undefined) return true;
+
+        if (y instanceof WaitForSeconds) {
+            co._waitElapsed += dt;
+            return co._waitElapsed >= y._duration;
+        }
+
+        if (y instanceof WaitForSecondsRealtime) {
+            co._waitElapsed += udt;
+            return co._waitElapsed >= y._duration;
+        }
+
+        if (y instanceof WaitUntil) return y._predicate();
+        if (y instanceof WaitWhile) return !y._predicate();
+        if (y instanceof Coroutine) {
+            // A child finishing earlier in this same tick is observed next tick,
+            // as the old reverse walk did for a child started before its parent.
+            return this._scratch.indexOf(y) === -1 ? y._isFinished : y._finishedAtTickStart;
+        }
+        return false;
+    }
 
     /**
      * Advances the coroutine by one step.
@@ -338,6 +318,7 @@ export class CoroutineRunner {
                 co._isFinished = true;
             } else {
                 co._currentYield = result.value;
+                co._waitElapsed = 0;
             }
         } catch (err) {
             console.error("[Coroutine] Error in coroutine:", err);
