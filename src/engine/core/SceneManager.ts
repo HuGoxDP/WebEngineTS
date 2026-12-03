@@ -265,7 +265,38 @@ export class SceneManager {
         go.scene._unregisterGameObject(go);
         (go as unknown as { _scene: Scene })._scene = scene;
         scene._registerGameObject(go);
+        SceneManager._rehomeDescendants(go, scene);
         return true;
+    }
+
+    /**
+     * @internal
+     * Re-registers every descendant of a root whose scene just changed, the way
+     * the root itself was. A child belongs to whatever scene its root is in; the
+     * root alone does not know that, so the registry and each child's scene
+     * reference would be left pointing at the old scene, which is why a moved
+     * hierarchy's `findGameObject` and `GameObject.Find` used to miss it.
+     *
+     * The walk is iterative and skips what has died in the meantime, as a move
+     * may run user code.
+     */
+    private static _rehomeDescendants(root: GameObject, scene: Scene): void {
+        const stack: GameObject[] = [];
+        const rootChildren = root.transform._internalChildren;
+        for (let i = 0; i < rootChildren.length; i++) stack.push(rootChildren[i].gameObject);
+
+        while (stack.length > 0) {
+            const child = stack.pop()!;
+            if (!child.exists()) continue;
+
+            const oldScene = child.scene;
+            oldScene._unregisterGameObject(child);
+            (child as unknown as { _scene: Scene })._scene = scene;
+            scene._registerGameObject(child);
+
+            const children = child.transform._internalChildren;
+            for (let i = 0; i < children.length; i++) stack.push(children[i].gameObject);
+        }
     }
 
     /** Root GameObjects marked DontDestroyOnLoad across every loaded scene. */
