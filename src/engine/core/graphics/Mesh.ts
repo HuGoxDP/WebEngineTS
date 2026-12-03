@@ -446,6 +446,8 @@ export class Mesh extends EngineObject {
             // Shrink.
             this._subMeshes.length = value;
         }
+
+        this._markDirty();
     }
 
     // ==================== SUBMESH METHODS ====================
@@ -757,6 +759,17 @@ export class Mesh extends EngineObject {
                 ? new Uint32Array(this._triangles)
                 : new Uint16Array(this._triangles);
             this._threeGeometry.setIndex(new THREE.BufferAttribute(indices, 1));
+        }
+
+        // Sub-mesh draw ranges: each sub-mesh draws one material slot, so a
+        // mesh with more than one needs explicit groups. A single (or no)
+        // sub-mesh draws the whole index buffer and keeps the default group.
+        if (this._subMeshes.length > 1) {
+            const geometry = this._threeGeometry;
+            geometry.clearGroups();
+            this._subMeshes.forEach((submesh, index) => {
+                geometry.addGroup(submesh.indexStart, submesh.indexCount, index);
+            });
         }
 
         // Compute bounds unless the caller set them explicitly.
