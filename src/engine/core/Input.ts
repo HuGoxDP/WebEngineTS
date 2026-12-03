@@ -114,11 +114,11 @@ export class Input {
         visibilitychange: () => void;
     } | null = null;
 
-    /** Pixels a `DOM_DELTA_LINE` step stands for. */
-    private static readonly _LINE_PX = 16;
-
     /** Pixels a `DOM_DELTA_PAGE` step stands for. */
     private static readonly _PAGE_PX = 800;
+
+    /** Lines one notch stands for (`DOM_DELTA_LINE`, ~Firefox). */
+    private static readonly _LINES_PER_NOTCH = 3;
 
     /** Pixels one wheel notch scrolls, which is what Unity reports as 1. */
     private static readonly _NOTCH_PX = 100;
@@ -131,7 +131,7 @@ export class Input {
      * @returns the scroll in notches, about ±1 for one detent of a mouse wheel.
      */
     private static _notches(delta: number, mode: number): number {
-        const px = mode === 1 ? delta * Input._LINE_PX
+        const px = mode === 1 ? (delta / Input._LINES_PER_NOTCH) * Input._NOTCH_PX
             : mode === 2 ? delta * Input._PAGE_PX
             : delta;
         return px / Input._NOTCH_PX;
