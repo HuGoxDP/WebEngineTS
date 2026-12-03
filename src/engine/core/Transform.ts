@@ -931,22 +931,8 @@ export class Transform extends Component {
         const offset = relativeTo === Space.Self
             ? this.transformDirection(translation)
             : translation;
-        this._object3D.getWorldPosition(_tvec3A);
-        _tvec3A.x += offset.x;
-        _tvec3A.y += offset.y;
-        _tvec3A.z += offset.z;
-
-        // Convert back to local
-        if (this._parent) {
-            this._parent._object3D.worldToLocal(_tvec3A);
-        }
-
-        this._localPosition.set(_tvec3A.x, _tvec3A.y, _tvec3A.z);
-        if (_dirtyTransformsEnabled) {
-            this._markDirty();
-        } else {
-            this._localPosition._copyToThree(this._object3D.position);
-        }
+        const p = this.position;
+        this.position = new Vector3(p.x + offset.x, p.y + offset.y, p.z + offset.z);
     }
 
     /**
@@ -1028,33 +1014,8 @@ export class Transform extends Component {
      * Equivalent to Unity's `Transform.SetPositionAndRotation(pos, rot)`.
      */
     public setPositionAndRotation(position: Vector3, rotation: Quaternion): void {
-        // Set world position → local
-        if (this._parent) {
-            position._copyToThree(_tvec3A);
-            this._parent._object3D.worldToLocal(_tvec3A);
-            this._localPosition.set(_tvec3A.x, _tvec3A.y, _tvec3A.z);
-        } else {
-            this._localPosition.copy(position);
-        }
-
-        // Set world rotation → local
-        if (this._parent) {
-            this._parent._object3D.getWorldQuaternion(_tquatA);
-            _tquatA.invert();
-            rotation._copyToThree(_tquatB);
-            _tquatA.multiply(_tquatB);
-            this._localRotation.set(_tquatA.x, _tquatA.y, _tquatA.z, _tquatA.w);
-        } else {
-            this._localRotation.copy(rotation);
-        }
-
-        // Sync to Three.js
-        if (_dirtyTransformsEnabled) {
-            this._markDirty();
-        } else {
-            this._localPosition._copyToThree(this._object3D.position);
-            this._localRotation._copyToThree(this._object3D.quaternion);
-        }
+        this.position = position;
+        this.rotation = rotation;
     }
 
     // ==================== VI. COORDINATE CONVERSION ====================
