@@ -78,7 +78,7 @@ export class CinemachinePOVAim extends CinemachineAim {
         if (!this.requirePointerLock || Input.cursorLocked) {
             const delta = Input.mouseDelta;
 
-            let dyaw = -delta.x * this.sensitivity;
+            let dyaw = delta.x * this.sensitivity;
             let dpitch = delta.y * this.sensitivity;
 
             // Clamp per-frame rotation to reject accumulated spikes
