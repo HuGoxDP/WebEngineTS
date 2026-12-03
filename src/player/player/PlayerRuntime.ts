@@ -263,6 +263,13 @@ class PlayerSession {
         }, { once: true });
 
         const baseline = Time.frameCount;
+        // rAF knows when a frame happened, the 500 ms poll only when it noticed; stamp the former, poll as fallback.
+        const stamp = (): void => {
+            if (this._firstFrameAt !== null) return;
+            if (Time.frameCount > baseline) { this._firstFrameAt = this._now(); return; }
+            win.requestAnimationFrame(stamp);
+        };
+        if (typeof win.requestAnimationFrame === "function") win.requestAnimationFrame(stamp);
         let lastFrames = baseline;
         let lastAt = this._now();
         win.setInterval(() => {
