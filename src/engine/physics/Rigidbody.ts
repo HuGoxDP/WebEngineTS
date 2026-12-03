@@ -56,12 +56,29 @@ export class Rigidbody extends Behaviour {
     private _constraints: RigidbodyConstraints = RigidbodyConstraints.None;
     private _material: PhysicMaterial | null = null;
 
+    /** Unity-unit drag, converted to cannon's damping on every write. */
+    private _drag: number = 0;
+    private _angularDrag: number = 0.05;
+
     private static _tmpVec = new CANNON.Vec3();
+
+    /**
+     * Converts Unity's exponential drag to cannon's per-step damping.
+     * `v · e^(−drag·dt)` matches cannon's `v · (1 − damping)^dt` when
+     * `damping = 1 − e^(−drag)`; the clamp keeps a huge drag from reaching 1,
+     * which cannon raises to a zero base.
+     */
+    private static _damping(value: number): number {
+        if (!Number.isFinite(value)) return 0;
+        return Math.min(1 - Math.exp(-Math.max(0, value)), 0.999999);
+    }
 
     constructor(gameObject: GameObject) {
         super(gameObject);
         this._body = new CANNON.Body({ mass: 1, type: CANNON.Body.DYNAMIC });
         this._body.userData = { rigidbody: this };
+        this._body.linearDamping = Rigidbody._damping(this._drag);
+        this._body.angularDamping = Rigidbody._damping(this._angularDrag);
     }
 
     // ==================== PROPERTIES ====================
@@ -74,15 +91,21 @@ export class Rigidbody extends Behaviour {
         this._body.updateMassProperties();
     }
 
-    /** Drag coefficient applied to linear velocity each step. */
+    /** Drag coefficient applied to linear velocity each step, in Unity units. */
     @SerializedField()
-    public get drag(): number { return this._body.linearDamping; }
-    public set drag(value: number) { this._body.linearDamping = value; }
+    public get drag(): number { return this._drag; }
+    public set drag(value: number) {
+        this._drag = value;
+        this._body.linearDamping = Rigidbody._damping(value);
+    }
 
-    /** Drag coefficient applied to angular velocity each step. */
+    /** Drag coefficient applied to angular velocity each step, in Unity units. */
     @SerializedField()
-    public get angularDrag(): number { return this._body.angularDamping; }
-    public set angularDrag(value: number) { this._body.angularDamping = value; }
+    public get angularDrag(): number { return this._angularDrag; }
+    public set angularDrag(value: number) {
+        this._angularDrag = value;
+        this._body.angularDamping = Rigidbody._damping(value);
+    }
 
     /** If true, the body is not affected by forces but can be moved via Transform. */
     @SerializedField()
