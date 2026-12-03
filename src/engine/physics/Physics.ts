@@ -16,7 +16,10 @@ import { Transform } from "../core/Transform";
 interface ColliderPair {
     a: Collider;
     b: Collider;
-    contacts: ContactPoint[];
+    /** Contact points as seen by `a` (normals point from `b` toward `a`). */
+    contactsA: ContactPoint[];
+    /** Contact points as seen by `b` (the negation of `contactsA`). */
+    contactsB: ContactPoint[];
     relativeVelocity: Vector3;
 }
 
@@ -178,7 +181,8 @@ export class Physics {
                 pair = {
                     a: colA,
                     b: colB,
-                    contacts: [],
+                    contactsA: [],
+                    contactsB: [],
                     relativeVelocity: new Vector3(
                         bodyA.velocity.x - bodyB.velocity.x,
                         bodyA.velocity.y - bodyB.velocity.y,
@@ -187,7 +191,7 @@ export class Physics {
                 };
                 pairs.set(key, pair);
             }
-            this._appendContact(contact, pair.contacts);
+            this._appendContact(contact, bodyA === contact.bi, pair.contactsA, pair.contactsB);
         }
 
         for (const [key, pair] of pairs) {
@@ -200,15 +204,18 @@ export class Physics {
                 this._dispatch(pair.b, event, pair.a);
             } else {
                 const event = entering ? "onCollisionEnter" : "onCollisionStay";
-                this._dispatch(pair.a, event, new Collision(pair.b, pair.relativeVelocity, pair.contacts));
+                this._dispatch(pair.a, event, new Collision(pair.b, pair.relativeVelocity, pair.contactsA));
                 this._dispatch(pair.b, event,
-                    new Collision(pair.a, Vector3.scale(pair.relativeVelocity, -1), pair.contacts));
+                    new Collision(pair.a, Vector3.scale(pair.relativeVelocity, -1), pair.contactsB));
             }
         }
 
         // Pairs that were touching and no longer are → Exit.
         for (const [key, pair] of this._activeCollisions) {
             if (pairs.has(key)) continue;
+            // cannon drops a sleeping pair from `world.contacts`; it is not a
+            // separation. Unity would not report Exit until one side moves.
+            if (Physics._restingAsleep(pair.a, pair.b)) continue;
             this._activeCollisions.delete(key);
 
             if (pair.a.isTrigger || pair.b.isTrigger) {
@@ -269,17 +276,75 @@ export class Physics {
     }
 
     /** Appends the one contact point a cannon contact equation describes. */
-    private static _appendContact(contact: CANNON.ContactEquation, out: ContactPoint[]): void {
+    private static _appendContact(
+        contact: CANNON.ContactEquation,
+        aIsBi: boolean,
+        outA: ContactPoint[],
+        outB: ContactPoint[],
+    ): void {
         const p = contact.ri;
         const n = contact.ni;
-        out.push(new ContactPoint(
-            new Vector3(
-                contact.bi.position.x + p.x,
-                contact.bi.position.y + p.y,
-                contact.bi.position.z + p.z,
-            ),
-            new Vector3(n.x, n.y, n.z),
-        ));
+        const point = new Vector3(
+            contact.bi.position.x + p.x,
+            contact.bi.position.y + p.y,
+            contact.bi.position.z + p.z,
+        );
+        // cannon's `ni` points from `bi` to `bj`. Unity's contact normal points
+        // from the *other* collider toward the receiver, so it is inverted for
+        // body i and kept for body j. Each side gets its own vector: the two
+        // receivers must not share one instance.
+        if (aIsBi) {
+            outA.push(new ContactPoint(point.clone(), new Vector3(-n.x, -n.y, -n.z)));
+            outB.push(new ContactPoint(point.clone(), new Vector3(n.x, n.y, n.z)));
+        } else {
+            outA.push(new ContactPoint(point.clone(), new Vector3(n.x, n.y, n.z)));
+            outB.push(new ContactPoint(point.clone(), new Vector3(-n.x, -n.y, -n.z)));
+        }
+    }
+
+    /**
+     * Whether a pair that vanished from `world.contacts` is merely asleep on
+     * its contact rather than separated.
+     *
+     * @remarks
+     * cannon takes a sleeping body out of the narrow phase, so a resting box
+     * disappears from `world.contacts` while still touching the floor. The
+     * rule is deliberately conservative: either side may be static and one
+     * must be sleeping, both bodies must still exist in the world, and their
+     * AABBs (grown by the same 0.05 the contact tolerance uses) must overlap.
+     * A lifted, teleported or destroyed collider fails one of those and exits.
+     */
+    private static _restingAsleep(a: Collider, b: Collider): boolean {
+        if (!a.exists() || !b.exists()) return false;
+        if (!a.enabled || !b.enabled) return false;
+        if (!a.gameObject.activeInHierarchy || !b.gameObject.activeInHierarchy) return false;
+
+        const bodyA = a._getBody();
+        const bodyB = b._getBody();
+        if (!bodyA || !bodyB) return false;
+
+        const bodies = PhysicsWorld.instance.world.bodies;
+        if (!bodies.includes(bodyA) || !bodies.includes(bodyB)) return false;
+
+        const sleepingA = bodyA.sleepState === CANNON.Body.SLEEPING;
+        const sleepingB = bodyB.sleepState === CANNON.Body.SLEEPING;
+        const staticA = bodyA.type === CANNON.Body.STATIC;
+        const staticB = bodyB.type === CANNON.Body.STATIC;
+        if (!(staticA || sleepingA) || !(staticB || sleepingB)) return false;
+        if (!sleepingA && !sleepingB) return false;
+
+        bodyA.updateAABB();
+        bodyB.updateAABB();
+        const slack = 0.05;
+        const la = bodyA.aabb.lowerBound;
+        const ua = bodyA.aabb.upperBound;
+        const lb = bodyB.aabb.lowerBound;
+        const ub = bodyB.aabb.upperBound;
+        return (
+            la.x <= ub.x + slack && lb.x <= ua.x + slack &&
+            la.y <= ub.y + slack && lb.y <= ua.y + slack &&
+            la.z <= ub.z + slack && lb.z <= ua.z + slack
+        );
     }
 
     // ==================== RAYCASTING ====================
