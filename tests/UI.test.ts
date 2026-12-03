@@ -4614,7 +4614,7 @@ describe("ScrollRect", () => {
         );
 
         ScrollRect._updateAll();
-        expect(crt.anchoredPosition.y).toBeGreaterThanOrEqual(0);
+        expect(crt.anchoredPosition.y).toBeLessThan(0);
     });
 
     test("the wheel is ignored when the pointer is elsewhere", () => {
