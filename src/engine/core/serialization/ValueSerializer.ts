@@ -11,6 +11,7 @@ import { Sprite } from "../graphics/Sprite";
 import { Mesh } from "../graphics/Mesh";
 import { AnimationCurve, Keyframe } from "../math/AnimationCurve";
 import { Gradient, GradientColorKey, GradientAlphaKey } from "../particles/Gradient";
+import { GradientMode } from "../particles/ParticleTypes";
 import { ParticleBurst } from "../particles/ParticleSystem";
 import type { GameObject } from "../GameObject";
 
@@ -193,6 +194,8 @@ export interface DeserializeContext {
         guid: string;
         /** Present when the reference was a Sprite: its framing, to rebuild with. */
         sprite?: Record<string, unknown>;
+        /** Slot to write into when the field is an array; null when it is not. */
+        arrayIndex?: number | null;
         /**
          * Present when the field holds something built *from* the asset rather
          * than the asset itself — a skybox is a cubemap over a texture. Given
@@ -338,6 +341,8 @@ export class ValueSerializer {
                     r: k.color.r, g: k.color.g, b: k.color.b, a: k.color.a,
                 })),
                 alphas: gradient.alphaKeys.map((k) => ({ t: k.time, a: k.alpha })),
+                // Blend is the default on read, so only a step gradient pays.
+                ...(gradient.mode !== GradientMode.Blend ? { mode: gradient.mode } : {}),
             };
         }
 
@@ -518,6 +523,7 @@ export class ValueSerializer {
                                 field: ctx.currentField,
                                 guid,
                                 sprite: obj,
+                                arrayIndex: ctx.currentArrayIndex,
                             });
                         }
                         return null;
@@ -548,6 +554,7 @@ export class ValueSerializer {
                         )),
                         alphas.map((k) => new GradientAlphaKey(+(k.a ?? 1), +(k.t ?? 0))),
                     );
+                    if (obj.mode === GradientMode.Fixed) gradient.mode = GradientMode.Fixed;
                     return gradient;
                 }
                 case "Bursts": case FieldType.Bursts: {
@@ -588,6 +595,7 @@ export class ValueSerializer {
                             component: ctx.currentComponent,
                             field: ctx.currentField,
                             guid,
+                            arrayIndex: ctx.currentArrayIndex,
                         });
                     }
                     return null;

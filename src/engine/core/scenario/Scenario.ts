@@ -33,13 +33,16 @@ import { refuseUnreadableManifestVersion, warnIfBuiltForNewerEngine } from "./Ma
  * - `export { X } from "./path"`
  * - `export * from "./path"`
  *
+ * The `from` clause is lazy but bounded: it may not run across a quote or a
+ * `;`, so a side-effect import followed by a `from` import are two matches.
+ *
  * Group 1 = the full `from "..."` or just `import "..."` portion with quotes.
  * Group 2 = the relative specifier itself (without quotes).
  *
  * @internal
  */
 const _RELATIVE_IMPORT_RE =
-    /(?:import|export)\s+(?:[\s\S]*?\s+from\s+|)(["'])(\.\.?\/[^"']+)\1/g;
+    /(?:import|export)\s+(?:[^;"'`]*?\s+from\s+|)(["'])(\.\.?\/[^"']+)\1/g;
 
 /**
  * Captures a bare `"WebEngineTS"` specifier, with its introducing keyword, in:
@@ -235,6 +238,15 @@ export class Scenario extends EngineObject {
 
     /** The entry point instance (extends ScenarioBehaviour). */
     private _entryPoint: ScenarioBehaviour | null = null;
+
+    /**
+     * Whether the entry point and its entry scene have fully resolved.
+     *
+     * Gates the loop's `_onUpdate`/`_onFixedUpdate`/`_onLateUpdate` so that
+     * `start` and friends never run on an entry whose `awake()` is still
+     * pending. Set at the end of the `run()` try, cleared on `unload()`.
+     */
+    private _entryReady: boolean = false;
 
     /** Blob URLs created for script modules — revoked on unload. */
     private _scriptBlobUrls: string[] = [];
@@ -558,6 +570,7 @@ export class Scenario extends EngineObject {
         this._runStartTime = performance.now();
         this._timeToFirstFrame = -1;
         this._deferredLoadStarted = false;
+        this._entryReady = false;
 
         try {
             // Create a dedicated scene for this scenario
@@ -593,6 +606,9 @@ export class Scenario extends EngineObject {
             // classes the scene names are registered whether or not anything
             // imports their scripts.
             await this._loadEntryScene();
+
+            // Entry point and scene are both complete: the loop may drive start.
+            this._entryReady = true;
 
             console.log(`[Scenario] Running: ${this._manifest.name}`);
 
@@ -654,7 +670,7 @@ export class Scenario extends EngineObject {
      * @internal — called by the game loop.
      */
     public _onFixedUpdate(): void {
-        if (this._entryPoint) {
+        if (this._entryPoint && this._entryReady) {
             this._entryPoint._systemFixedUpdate();
         }
     }
@@ -663,7 +679,7 @@ export class Scenario extends EngineObject {
      * @internal — called by the game loop.
      */
     public _onUpdate(): void {
-        if (this._entryPoint) {
+        if (this._entryPoint && this._entryReady) {
             this._entryPoint._systemUpdate();
         }
     }
@@ -672,7 +688,7 @@ export class Scenario extends EngineObject {
      * @internal — called by the game loop.
      */
     public _onLateUpdate(): void {
-        if (this._entryPoint) {
+        if (this._entryPoint && this._entryReady) {
             this._entryPoint._systemLateUpdate();
         }
     }
@@ -778,6 +794,7 @@ export class Scenario extends EngineObject {
             }
         }
         this._entryPoint = null;
+        this._entryReady = false;
 
         // 2. Destroy the scenario's scene (all GameObjects, Three.js objects).
         //    Through SceneManager, not `scene.destroy()` directly: destroying it
