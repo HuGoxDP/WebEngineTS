@@ -148,14 +148,6 @@ export class Mathf {
     // ==================== SMOOTH DAMP ====================
 
     /**
-     * Shared mutable array used by {@link smoothDamp} to return both
-     * the smoothed value and the updated velocity. Index 0 = value, index 1 = velocity.
-     *
-     * @internal
-     */
-    private static readonly _smoothDampResult: [number, number] = [0, 0];
-
-    /**
      * Gradually moves `current` toward `target` over time.
      *
      * Returns a tuple `[smoothedValue, newVelocity]`.
@@ -222,10 +214,7 @@ export class Mathf {
             newVelocity = (output - originalTo) / deltaTime;
         }
 
-        const result = Mathf._smoothDampResult;
-        result[0] = output;
-        result[1] = newVelocity;
-        return result;
+        return [output, newVelocity];
     }
 
     /**
@@ -257,8 +246,9 @@ export class Mathf {
      * @remarks Equivalent to Unity's `Mathf.DeltaAngle()`.
      */
     public static deltaAngle(current: number, target: number): number {
-        let delta = ((target - current) % 360 + 540) % 360 - 180;
-        return delta;
+        let d = ((target - current) % 360 + 360) % 360;
+        if (d > 180) d -= 360;
+        return d;
     }
 
     /**
