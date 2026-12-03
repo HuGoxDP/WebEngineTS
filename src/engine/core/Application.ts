@@ -29,6 +29,7 @@ import { ContentSizeFitter } from "./ui/ContentSizeFitter.ts";
 import { AspectRatioFitter } from "./ui/AspectRatioFitter.ts";
 import { UITween } from "./ui/UITween.ts";
 import { ScrollRect } from "./ui/ScrollRect.ts";
+import { Dropdown } from "./ui/Dropdown.ts";
 import { Selectable } from "./ui/Selectable.ts";
 import { ParticleSystem } from "./particles/ParticleSystem.ts";
 import { LODGroup } from "./components/LODGroup.ts";
@@ -1007,6 +1008,7 @@ export class Application {
             // Scroll views move content once its size is settled, so inertia and
             // spring-back cannot fight a layout pass that has not run yet.
             ScrollRect._updateAll();
+            Dropdown._updateAll();
 
             // Where each canvas sits on the render surface — for a world-space one,
             // this frame's projection. Ahead of the event pass so a click hit-tests
