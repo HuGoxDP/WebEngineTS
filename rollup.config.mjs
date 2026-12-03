@@ -5,7 +5,7 @@
 //
 // Produces:
 //   dist/WebEngineTS.esm.js         — ES module (three external, for Angular/Vite bundlers)
-//   dist/WebEngineTS.cjs.js         — CommonJS (three external, for Node.js tooling, SSR)
+//   dist/WebEngineTS.cjs           — CommonJS (three external, for Node.js tooling, SSR)
 //   dist/WebEngineTS.standalone.js  — ES module, minified (three BUNDLED, for browser import maps)
 //   dist/WebEngineTS.d.ts           — Single bundled type declaration
 //   dist/player-host.js (+ .d.ts)   — `WebEngineTS/player-host`: the host-page client of the sandboxed player.
@@ -146,7 +146,7 @@ const jsBuild = {
       sourcemap: true,
     },
     {
-      file: "dist/WebEngineTS.cjs.js",
+      file: "dist/WebEngineTS.cjs",
       format: "cjs",
       sourcemap: true,
       exports: "named",
