@@ -70,13 +70,45 @@ the benchmark suite reads this file to decide whether it has to re-measure.
 
 ### Changed
 
+- **Every pre-linked scenario script is imported and available at `awake` time, and a broken script is reported once with its path.** `Scenario.run()` now imports every script the scenario carries — the entry first, the rest in sorted path order, each module once — before calling the entry's `awake()`, so a component whose script nobody statically imports (the shape every Library add produces) resolves on the platform instead of becoming a `MissingComponent`. A non-entry script that throws at evaluation is caught and reported once as `[Scenario] Script "<path>" failed to load: <message>`, and the scenario still runs; its components stay `MissingComponent`. Scenarios that ship an unused broken script now surface that `console.error` where they used to say nothing. Pinned by `tests/ScenarioScriptRegistration.test.ts` and `tests/ScenarioScriptRegistrationParity.test.ts`.
+
+- **A camera that renders into a target selects its own LOD level.** Every target camera used to be drawn with the
+  level `LODGroup._updateAll()` had picked for `Camera.main`, because selection runs once per frame before the render
+  pass and was never revisited per camera. A target camera now measures the group against its own position and field
+  of view for its own draw — a monitor beside the group shows the near level while the screen camera, far away, still
+  shows the far one — and the previous selection is put back immediately afterwards, so the frame still ends on the
+  screen camera's level. The level's renderers are switched for that draw only, and `recalculate()` and the
+  once-per-frame `_updateAll()` are unchanged, so **no measured number changes for content without a target camera**,
+  which selects exactly as before. Content with a `LODGroup` and a `targetTexture` draws other levels into the target,
+  and therefore other triangle counts. Pinned by `tests/LODGroupTargetCamera.test.ts`.
+
+- **`Camera.cullingMask` is honoured — renderers only, and lights never.** Every render of a camera, on the
+  screen path and into a `targetTexture`, skips exactly the renderers whose `1 << gameObject.layer` bit is not
+  in the mask (Unity's rule); layer and mask are read at render time, so changing either between frames shows
+  in the next one, with no new API and no setter on `GameObject.layer`. A renderer a camera culls is invisible
+  for that camera's render only — it is restored immediately after it — so it also casts no shadow in that
+  render, and it keeps drawing for every other camera. Lights, transforms and cameras are never culled: a
+  `cullingMask = 0` leaves a fully black frame, not an unlit one. The default mask (`0xFFFFFFFF`) is the same
+  draw set as before for every camera, **and no measured number changes for content that does not set a mask**:
+  the mask is applied as per-render visibility of the renderers' own objects, not as three.js `Layers`, so no
+  three-state write happens at all. Content that sets a mask draws differently and with fewer draw calls.
+
+- **`estimatedRenderTargetVramBytes` now counts the cube render target of an equirectangular skybox (E-V4a).**
+  A skybox built with `Cubemap.fromEquirectangular` makes three.js allocate a cube target for the background — six
+  H×H RGBA faces, with a full mip chain when the source generates mipmaps — and keep it cached between passes. The
+  report's render-target figure used to call that zero (2 GiB for the 8192×4096 panorama of Benchscene3). The term is
+  tied to `RenderSettings.skybox`, so a cubemap that is not the skybox, a six-face cubemap, a compressed (KTX2)
+  panorama's flat target and a disposed or destroyed cubemap each count what the GPU actually holds; the panorama
+  itself is still counted exactly once, in `estimatedTextureVramBytes`, and is not moved. **The measured number
+  changes for content with an equirectangular skybox — compare only within one build.**
+
 - **`RenderBackend.renderScene(scene, camera, target?)` takes a render target, and the interface gains `readPixels(target, x, y, w, h, out)`.**
   A custom backend must implement `readPixels` (answer `false` when it cannot); `target` is optional and the screen
   path is unchanged. The typed material slots that a target can be sampled through — `UnlitMaterial.mainTexture`,
   `StandardMaterial.albedoTexture`, `emissionTexture` — now accept `Texture2D | RenderTexture | null`; the data
   slots (normal, metallic, occlusion, height) stay `Texture2D`, so the type system keeps a target out of them.
-  **Not in this release, and each a follow-up row:** multi-camera screen stacking, `cullingMask`, per-camera LOD
-  selection, per-camera post-processing, a `RenderTexture` asset with a serialised `Camera.targetTexture`, live
+  **Not in this release, and each a follow-up row:** multi-camera screen stacking, per-camera
+  post-processing, a `RenderTexture` asset with a serialised `Camera.targetTexture`, live
   targets in the Canvas UI, and async/HDR readback.
 
 - **`MeshFilter.sharedMesh` is an alias of the instance after `mesh` is read (Unity parity, M0.2hr4).** Reading
@@ -108,6 +140,14 @@ the benchmark suite reads this file to decide whether it has to re-measure.
 
 ### Fixed
 
+- **`Camera.render()` draws a mesh edited in the same frame.** Since a mesh data write became deferred — it only
+  marks its renderer dirty — an on-demand render synced transforms but never flushed, so it handed the backend the
+  geometry of the previous frame: the editor's Scene view and a `Camera.render()` preview in the same frame as an
+  edit both drew the old mesh, a regression introduced inside this release. Every draw now flushes pending rebuilds
+  first, with exactly one rebuild per edit and none without one, and `Application.dispose()` clears the pending set
+  beside the other module resets, so a write made after the last flush no longer holds its scene alive. Pinned by
+  `tests/OnDemandRenderMeshFlush.test.ts`.
+
 - **A MeshRenderer draws whatever mesh its MeshFilter holds, whenever it arrives.** Assigning `filter.mesh = m` now stores the reference and draws it (Unity's setter semantics — the clone happens on the first *read*, not on assignment); a mesh assigned after the renderer was added, or while the GameObject was inactive, draws as soon as it is there — the Kepler swept-area sectors, built exactly that way, are visible again. Edits through `filter.mesh` reach the screen without any manual `updateMesh()` call, setting either mesh property to `null` undraws, and replacing a mesh destroys the instance the filter owned instead of leaking it. Shared meshes are never destroyed by a swap, and assigning the filter's own instance back — `filter.mesh = filter.mesh` or `filter.sharedMesh = filter.mesh` — keeps it alive instead of destroying the mesh being stored (M0.2hr1). Pinned by `tests/MeshFilterMesh.test.ts`.
 
 - **Destroying a MeshFilter undraws immediately, a replacement filter is found, and bounds changes reach the renderer (M0.2hr2).** Destroying or removing the filter used to leave the renderer drawing the last geometry until the renderer died; it now undraws at once (`MeshFilter.onDestroy` notifies the renderer after nulling its meshes) and the next sync re-finds a replacement filter on the same GameObject (`updateMesh()` re-finds when the cached filter is destroyed, not only `null`). `mesh.bounds = ...` and `mesh.recalculateBounds()` (both exits, including the empty-mesh one) now notify observers through a notify-only path — no `_needsUpdate`, so no geometry rebuild — and the renderer copies the new bounds into `localBounds`/`bounds`. Known limitation (Unity parity): the `bounds` getter returns a live reference; in-place mutation of it notifies nothing — call `recalculateBounds()` or re-assign `mesh.bounds`. Pinned by `tests/MeshFilterMesh.test.ts`.
@@ -131,6 +171,8 @@ the benchmark suite reads this file to decide whether it has to re-measure.
   without the key load enabled and produce no new prefab overrides. The inspector field list is unchanged —
   the field is hidden from it. Pinned by `tests/BehaviourEnabledSerialization.test.ts` and
   `tests/PrefabEnabledOverride.test.ts`.
+
+- **Reading a render target now respects the source rectangle, the GL row origin and on-demand renders (C6r9).** `Texture2D.readPixels(source, destX, destY)` had been asking the backend for the *destination* corner, so a sub-rectangle read the wrong pixels: the backend now receives the clipped source origin (a negative destination advances it by the clipped amount) and only the write position uses `destX`/`destY`. `WebGLRenderBackend.readPixels` asks three.js for the bottom-up GL row `target.height - y - height` while still returning rows top-first, so a sub-rectangle lands the same way round as a full-target read. `Camera.render()` flushes dirty transforms and world matrices before drawing, so an object moved since the last frame is seen at its new position. Frames captured without a target are unchanged. Pinned by `tests/RenderTextureReadSource.test.ts`, `tests/WebGLReadPixelsRows.test.ts` and `tests/CameraRenderFlush.test.ts`.
 
 ---
 

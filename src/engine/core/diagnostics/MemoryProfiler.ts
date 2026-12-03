@@ -8,6 +8,7 @@ import { textureFormatName } from "../graphics/_TextureMemory.ts";
 import { Cubemap } from "../graphics/Cubemap.ts";
 import { RenderTexture } from "../graphics/RenderTexture.ts";
 import { Mesh } from "../graphics/Mesh.ts";
+import { RenderSettings } from "../RenderSettings.ts";
 import { PostProcessing } from "../postprocessing/PostProcessing.ts";
 import { profilerHooks } from "./ProfilerHooks.ts";
 import { Profiler, type FrameTimeStats } from "./Profiler.ts";
@@ -114,7 +115,8 @@ export interface MemoryReport {
         estimatedGeometryVramBytes: number;
         /**
          * Estimated VRAM occupied by render targets — shadow maps (per
-         * shadow-casting light) and post-processing buffers — in bytes. These
+         * shadow-casting light), post-processing buffers and the cube target
+         * three.js builds for an equirectangular skybox — in bytes. These
          * are not engine textures, so they are counted separately here.
          */
         estimatedRenderTargetVramBytes: number;
@@ -724,6 +726,13 @@ export class MemoryProfiler {
         // arithmetic, so it is added even when the GL-backed parts above cannot
         // be read.
         total += MemoryProfiler._surveyRenderTextures().bytes;
+
+        // The skybox's cube target (E-V4a): three.js builds a
+        // WebGLCubeRenderTarget per equirectangular background and keeps it
+        // cached between passes, so it is counted whenever a skybox is
+        // assigned, whatever the clear flags say. Pure arithmetic, so it is
+        // added even when the GL-backed parts above cannot be read.
+        total += RenderSettings.skybox?._estimateCubeTargetVramBytes() ?? 0;
 
         return total;
     }

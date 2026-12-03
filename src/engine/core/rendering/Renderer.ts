@@ -7,6 +7,7 @@ import { Bounds } from "../math/Bounds.ts";
 import { Serializable, SerializedField } from "../reflection/Decorators.ts";
 import { FieldType } from "../reflection/Types.ts";
 import type { GameObject } from "../GameObject.ts";
+import { LayerCulling, type LayerCullable } from "./LayerCulling.ts";
 
 // ==================== CACHED THREE.JS OBJECTS ====================
 // Module-level temporaries used by bounds computation.
@@ -86,7 +87,7 @@ export enum ShadowCastingMode {
  * }
  * ```
  */
-export abstract class Renderer extends Behaviour {
+export abstract class Renderer extends Behaviour implements LayerCullable {
 
     // ==================== INTERNAL THREE.JS STATE ====================
 
@@ -172,9 +173,22 @@ export abstract class Renderer extends Behaviour {
         // Attach new
         if (obj !== null) {
             this.gameObject.transform._addInternalChild(obj);
+            LayerCulling._track(this);
             this._syncShadowSettings();
             this._syncVisibility();
+        } else {
+            LayerCulling._untrack(this);
         }
+    }
+
+    /**
+     * @internal
+     * The three object a camera's culling mask hides for this renderer — the
+     * current `_internalRenderObject`, read at hide time, so a subclass that
+     * swaps its object (e.g. `InstancedMeshRenderer`) needs nothing extra.
+     */
+    public _layerCullObject(): THREE.Object3D | null {
+        return this._internalRenderObject;
     }
 
     // ==================== SINGLE-MATERIAL ACCESSORS ====================
@@ -518,6 +532,8 @@ export abstract class Renderer extends Behaviour {
      * object from the Transform, and releases references.
      */
     protected override onDestroy(): void {
+        LayerCulling._untrack(this);
+
         // Destroy all per-instance material clones
         this._destroyAllInstances();
 
