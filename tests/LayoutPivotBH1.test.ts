@@ -6,6 +6,7 @@ import { RectTransform } from "../src/engine/core/ui/RectTransform";
 import { LayoutElement } from "../src/engine/core/ui/LayoutElement";
 import {
     LayoutGroup,
+    LinearLayoutGroup,
     HorizontalLayoutGroup,
     VerticalLayoutGroup,
 } from "../src/engine/core/ui/LayoutGroup";
@@ -33,7 +34,7 @@ describe("LayoutGroup at any pivot (BH1)", () => {
      * with padding 10 and three 100x40 children.
      */
     function setup(
-        Group: typeof VerticalLayoutGroup | typeof HorizontalLayoutGroup,
+        Group: new (go: GameObject) => LinearLayoutGroup,
         pivotX: number,
         pivotY: number,
     ) {
