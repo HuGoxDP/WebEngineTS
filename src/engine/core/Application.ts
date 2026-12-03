@@ -906,8 +906,8 @@ export class Application {
         this._lastFrameTime = now;
 
         // Clamp to prevent spiral-of-death after tab-away
-        if (frameDelta > EngineSettings.Time.MAX_DELTA_TIME) {
-            frameDelta = EngineSettings.Time.MAX_DELTA_TIME;
+        if (frameDelta > Time.maximumDeltaTime) {
+            frameDelta = Time.maximumDeltaTime;
         }
 
         // 2. Update engine time
@@ -931,20 +931,21 @@ export class Application {
         try {
             // 4. Fixed updates (physics timestep) - components then scenario then physics
             const tFixedStart = performance.now();
-            this._fixedUpdateAccumulator += frameDelta;
             // Time.deltaTime reports the fixed step for the whole phase, as Unity
             // does — the loop runs 0..N times per frame, so the frame's delta is
             // the wrong figure to integrate with here.
+            const step = Time.fixedDeltaTime;
+            this._fixedUpdateAccumulator += Time.deltaTime;
             Time._beginFixedUpdate();
             try {
-                while (this._fixedUpdateAccumulator >= EngineSettings.Time.FIXED_TIMESTEP) {
-                    PluginManager._onFixedUpdate(EngineSettings.Time.FIXED_TIMESTEP);
+                while (this._fixedUpdateAccumulator >= step) {
+                    PluginManager._onFixedUpdate(step);
                     scene._fixedUpdate();
                     if (scenarioRunning) {
                         scenario!._onFixedUpdate();
                     }
-                    Physics._step(EngineSettings.Time.FIXED_TIMESTEP);
-                    this._fixedUpdateAccumulator -= EngineSettings.Time.FIXED_TIMESTEP;
+                    Physics._step(step);
+                    this._fixedUpdateAccumulator -= step;
                 }
             } finally {
                 Time._endFixedUpdate();
