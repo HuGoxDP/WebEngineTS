@@ -102,16 +102,24 @@ export class GamepadState {
 
     /**
      * Left analog stick direction (-1..1 per axis).
-     * Returns a reused Vector2 — do not store the reference.
+     *
+     * @remarks
+     * `y` is **up-positive**, as in Unity and like {@link Input.getAxisRaw}:
+     * pushing the stick up reads `+1`. The underlying browser axis
+     * (`axes[1]`) stays raw, where up is `-1`. Returns a reused Vector2 — do
+     * not store the reference.
      */
     public get leftStick(): Vector2 {
-        this._leftStick.set(this._axes[0] ?? 0, this._axes[1] ?? 0);
+        this._leftStick.set(this._axes[0] ?? 0, 0 - (this._axes[1] ?? 0));
         return Gamepad._applyDeadzone(this._leftStick);
     }
 
-    /** Right analog stick direction (-1..1 per axis). */
+    /**
+     * Right analog stick direction (-1..1 per axis), `y` up-positive like
+     * {@link leftStick}.
+     */
     public get rightStick(): Vector2 {
-        this._rightStick.set(this._axes[2] ?? 0, this._axes[3] ?? 0);
+        this._rightStick.set(this._axes[2] ?? 0, 0 - (this._axes[3] ?? 0));
         return Gamepad._applyDeadzone(this._rightStick);
     }
 
@@ -238,7 +246,7 @@ export class Gamepad {
     /** @internal Applies the radial deadzone to a stick vector in-place. */
     public static _applyDeadzone(v: Vector2): Vector2 {
         const mag = Math.sqrt(v.x * v.x + v.y * v.y);
-        if (mag < Gamepad._deadzone) {
+        if (mag === 0 || mag <= Gamepad._deadzone) {
             v.set(0, 0);
         } else {
             // Rescale so that values just outside the deadzone start at 0.
