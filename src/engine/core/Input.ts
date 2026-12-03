@@ -100,9 +100,6 @@ export class Input {
     /** Reference to the canvas for cleanup. */
     private static _canvas: HTMLCanvasElement | null = null;
 
-    /** Cached bounding rect, updated on resize. */
-    private static _canvasRect: DOMRect | null = null;
-
     /** Bound event handlers for proper cleanup. */
     private static _handlers: {
         keydown: (e: KeyboardEvent) => void;
@@ -113,7 +110,6 @@ export class Input {
         wheel: (e: WheelEvent) => void;
         contextmenu: (e: Event) => void;
         pointerlockchange: () => void;
-        resize: () => void;
         blur: () => void;
         visibilitychange: () => void;
     } | null = null;
@@ -150,8 +146,10 @@ export class Input {
      * @param canvas  the rendering canvas to attach mouse events to.
      */
     public static _init(canvas: HTMLCanvasElement): void {
+        // A second _init replaces the previous registration, so a stale set of
+        // listeners (and its duplicate deltas) can never survive.
+        Input._dispose();
         Input._canvas = canvas;
-        Input._canvasRect = canvas.getBoundingClientRect();
 
         // Create bound handlers for proper removal later
         const handlers = {
@@ -161,7 +159,7 @@ export class Input {
                 Input._downKeys.add(e.code);
             },
             keyup: (e: KeyboardEvent) => {
-                Input._currentKeys.delete(e.code);
+                if (!Input._currentKeys.delete(e.code)) return;
                 Input._upKeys.add(e.code);
             },
             mousedown: (e: MouseEvent) => {
@@ -171,13 +169,12 @@ export class Input {
                 }
             },
             mouseup: (e: MouseEvent) => {
-                if (e.button >= 0 && e.button <= 2) {
-                    Input._mouseButtons[e.button] = false;
-                    Input._mouseUps[e.button] = true;
-                }
+                if (e.button < 0 || e.button > 2 || !Input._mouseButtons[e.button]) return;
+                Input._mouseButtons[e.button] = false;
+                Input._mouseUps[e.button] = true;
             },
             mousemove: (e: MouseEvent) => {
-                const rect = Input._canvasRect!;
+                const rect = Input._canvas!.getBoundingClientRect();
                 Input._mousePosition.set(
                     e.clientX - rect.left,
                     e.clientY - rect.top
@@ -215,9 +212,6 @@ export class Input {
             pointerlockchange: () => {
                 Input._cursorLocked = document.pointerLockElement === canvas;
             },
-            resize: () => {
-                Input._canvasRect = canvas.getBoundingClientRect();
-            },
             blur: () => {
                 Input._clearHeldState();
             },
@@ -231,13 +225,13 @@ export class Input {
         // Attach keyboard to window (global capture)
         window.addEventListener("keydown", handlers.keydown);
         window.addEventListener("keyup", handlers.keyup);
-        window.addEventListener("resize", handlers.resize);
         window.addEventListener("blur", handlers.blur);
         document.addEventListener("visibilitychange", handlers.visibilitychange);
 
-        // Attach mouse to canvas
+        // Attach mouse to canvas; the release listens on window so it also
+        // arrives when the button is released outside the canvas.
         canvas.addEventListener("mousedown", handlers.mousedown);
-        canvas.addEventListener("mouseup", handlers.mouseup);
+        window.addEventListener("mouseup", handlers.mouseup);
         canvas.addEventListener("mousemove", handlers.mousemove);
         canvas.addEventListener("wheel", handlers.wheel, { passive: true });
         canvas.addEventListener("contextmenu", handlers.contextmenu);
@@ -249,19 +243,22 @@ export class Input {
      * Removes all event listeners. Called when Application shuts down.
      */
     public static _dispose(): void {
-        if (!Input._handlers || !Input._canvas) return;
+        Input._clearHeldState();
+        Input._resetFrame();
+        Input._cursorLocked = false;
+        Input._mousePosition.set(0, 0);
 
         const h = Input._handlers;
         const canvas = Input._canvas;
+        if (!h || !canvas) return;
 
         window.removeEventListener("keydown", h.keydown);
         window.removeEventListener("keyup", h.keyup);
-        window.removeEventListener("resize", h.resize);
         window.removeEventListener("blur", h.blur);
         document.removeEventListener("visibilitychange", h.visibilitychange);
 
         canvas.removeEventListener("mousedown", h.mousedown);
-        canvas.removeEventListener("mouseup", h.mouseup);
+        window.removeEventListener("mouseup", h.mouseup);
         canvas.removeEventListener("mousemove", h.mousemove);
         canvas.removeEventListener("wheel", h.wheel);
         canvas.removeEventListener("contextmenu", h.contextmenu);
@@ -269,7 +266,6 @@ export class Input {
 
         Input._handlers = null;
         Input._canvas = null;
-        Input._canvasRect = null;
     }
 
     /**
@@ -283,10 +279,11 @@ export class Input {
      *
      * @remarks
      * A browser delivers `keydown` and then no `keyup` when the window loses
-     * focus, and no `mouseup` when a button is released outside the canvas. So
-     * a key held across an Alt-Tab, or a drag that ends off-canvas, stayed down
-     * for the rest of the session — the character kept walking after the user
-     * came back.
+     * focus. So a key held across an Alt-Tab stayed down for the rest of the
+     * session — the character kept walking after the user came back. A
+     * released mouse button is different: its `mouseup` bubbles to the window,
+     * where the listener now catches it, so a drag ending outside the canvas
+     * releases normally rather than here.
      *
      * Held state is cleared; no synthetic "up" is raised. Polling
      * ({@link getKey}, {@link getMouseButton}) therefore reports the truth
