@@ -61,6 +61,7 @@ export class Rigidbody extends Behaviour {
     private _angularDrag: number = 0.05;
 
     private static _tmpVec = new CANNON.Vec3();
+    private static _tmpVec2 = new CANNON.Vec3();
 
     /**
      * Converts Unity's exponential drag to cannon's per-step damping.
@@ -130,6 +131,12 @@ export class Rigidbody extends Behaviour {
         this._useGravity = value;
     }
 
+    /** The world-space centre of mass (Unity's name for the body's position). */
+    public get worldCenterOfMass(): Vector3 {
+        const p = this._body.position;
+        return new Vector3(p.x, p.y, p.z);
+    }
+
     /** The velocity of the rigidbody in world space (units/second). */
     public get velocity(): Vector3 {
         const v = this._body.velocity;
@@ -137,6 +144,7 @@ export class Rigidbody extends Behaviour {
     }
 
     public set velocity(value: Vector3) {
+        this._body.wakeUp();
         this._body.velocity.set(value.x, value.y, value.z);
     }
 
@@ -147,6 +155,7 @@ export class Rigidbody extends Behaviour {
     }
 
     public set angularVelocity(value: Vector3) {
+        this._body.wakeUp();
         this._body.angularVelocity.set(value.x, value.y, value.z);
     }
 
@@ -187,6 +196,7 @@ export class Rigidbody extends Behaviour {
      * @param mode How the force is applied.
      */
     public addForce(force: Vector3, mode: ForceMode = ForceMode.Force): void {
+        this._body.wakeUp();
         Rigidbody._tmpVec.set(force.x, force.y, force.z);
         switch (mode) {
             case ForceMode.Force:
@@ -210,6 +220,7 @@ export class Rigidbody extends Behaviour {
      * @param torque Torque vector in world space.
      */
     public addTorque(torque: Vector3): void {
+        this._body.wakeUp();
         Rigidbody._tmpVec.set(torque.x, torque.y, torque.z);
         this._body.applyTorque(Rigidbody._tmpVec);
     }
@@ -220,9 +231,14 @@ export class Rigidbody extends Behaviour {
      * @param position World-space position where the force is applied.
      */
     public addForceAtPosition(force: Vector3, position: Vector3): void {
-        const f = new CANNON.Vec3(force.x, force.y, force.z);
-        const p = new CANNON.Vec3(position.x, position.y, position.z);
-        this._body.applyForce(f, p);
+        this._body.wakeUp();
+        Rigidbody._tmpVec.set(force.x, force.y, force.z);
+        Rigidbody._tmpVec2.set(
+            position.x - this._body.position.x,
+            position.y - this._body.position.y,
+            position.z - this._body.position.z,
+        );
+        this._body.applyForce(Rigidbody._tmpVec, Rigidbody._tmpVec2);
     }
 
     /** Puts the rigidbody to sleep. */
