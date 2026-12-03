@@ -47,8 +47,14 @@ export enum MaterialRenderMode {
 @Serializable({ typeName: "StandardMaterial", category: "Rendering" })
 export class StandardMaterial extends Material {
 
-    constructor() {
-        super(Shader.Standard);
+    /**
+     * Creates a Standard material.
+     * @param source — when given, copies that material instead of using defaults.
+     */
+    constructor(source?: StandardMaterial) {
+        super(source ?? Shader.Standard);
+        if (source) return;
+
         this.name = "Standard Material";
 
         // Initialize defaults (match Unity Standard Shader defaults)
@@ -410,6 +416,17 @@ export class StandardMaterial extends Material {
     public set alphaCutoff(value: number) {
         this.setFloat("_Cutoff", Math.max(0, Math.min(1, value)));
         (this._threeMatHandle as THREE.MeshStandardMaterial).alphaTest = value;
+    }
+
+    // ==================== CLONE ====================
+
+    /**
+     * Creates a deep copy that stays a {@link StandardMaterial}.
+     *
+     * @returns a Standard material with identical properties.
+     */
+    public override clone(): StandardMaterial {
+        return new StandardMaterial(this);
     }
 
     // ==================== HELPERS ====================
