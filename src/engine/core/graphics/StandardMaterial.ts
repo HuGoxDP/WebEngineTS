@@ -414,8 +414,15 @@ export class StandardMaterial extends Material {
     }
 
     public set alphaCutoff(value: number) {
-        this.setFloat("_Cutoff", Math.max(0, Math.min(1, value)));
-        (this._threeMatHandle as THREE.MeshStandardMaterial).alphaTest = value;
+        const cutoff = Math.max(0, Math.min(1, value));
+        this.setFloat("_Cutoff", cutoff);
+
+        // `alphaTest` only applies in Cutout mode; every other mode doubles the
+        // threshold as an unwanted discard. `_syncRenderMode` writes the same
+        // value when the mode itself changes.
+        if (this.renderMode === MaterialRenderMode.Cutout) {
+            (this._threeMatHandle as THREE.MeshStandardMaterial).alphaTest = cutoff;
+        }
     }
 
     // ==================== CLONE ====================
