@@ -33,13 +33,16 @@ import { refuseUnreadableManifestVersion, warnIfBuiltForNewerEngine } from "./Ma
  * - `export { X } from "./path"`
  * - `export * from "./path"`
  *
+ * The `from` clause is lazy but bounded: it may not run across a quote or a
+ * `;`, so a side-effect import followed by a `from` import are two matches.
+ *
  * Group 1 = the full `from "..."` or just `import "..."` portion with quotes.
  * Group 2 = the relative specifier itself (without quotes).
  *
  * @internal
  */
 const _RELATIVE_IMPORT_RE =
-    /(?:import|export)\s+(?:[\s\S]*?\s+from\s+|)(["'])(\.\.?\/[^"']+)\1/g;
+    /(?:import|export)\s+(?:[^;"'`]*?\s+from\s+|)(["'])(\.\.?\/[^"']+)\1/g;
 
 /**
  * Captures a bare `"WebEngineTS"` specifier, with its introducing keyword, in:
