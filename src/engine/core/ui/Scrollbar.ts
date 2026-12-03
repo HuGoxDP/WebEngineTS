@@ -211,7 +211,7 @@ export class Scrollbar extends Selectable {
         const t = this._fractionAt(e);
         if (t < 0) return;
 
-        const handleHalf = this._size * 0.5;
+        const handleHalf = (this._size * 0.5) / Math.max(1e-6, 1 - this._size);
         if (Math.abs(t - this._drawFraction()) <= handleHalf) {
             // On the handle: leave the value alone so the grab does not jump.
             e.consumed = true;
