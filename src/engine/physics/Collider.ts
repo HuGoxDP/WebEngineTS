@@ -8,7 +8,7 @@ import { LayerCollisionMatrix } from "./LayerCollisionMatrix";
 import type { PhysicMaterial } from "./PhysicMaterial";
 import { Serializable, SerializedField } from "../core/reflection/Decorators";
 import { FieldType } from "../core/reflection/Types";
-import type { GameObject } from "../core/GameObject";
+import { GameObject } from "../core/GameObject";
 import { Vector3 } from "../core/math/Vector3";
 
 /**
@@ -317,5 +317,17 @@ Rigidbody._onEnabled = (gameObject) => {
     const colliderType = Collider as unknown as new (...args: never[]) => Collider;
     for (const collider of gameObject.getComponents(colliderType)) {
         collider._reattach();
+    }
+};
+
+// A runtime layer change must reach the cannon broad-phase filter of every
+// collider on the object; without this, `go.layer = n` only took effect for
+// colliders created afterwards. Installed here because this module already
+// imports both GameObject and Collider, and a physics import in GameObject
+// would close a cycle.
+GameObject._onLayerChanged = (gameObject) => {
+    const colliderType = Collider as unknown as new (...args: never[]) => Collider;
+    for (const collider of gameObject.getComponents(colliderType)) {
+        collider._applyLayerFilter();
     }
 };
