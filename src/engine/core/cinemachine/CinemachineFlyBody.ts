@@ -55,11 +55,11 @@ export class CinemachineFlyBody extends CinemachineBody {
 
         const move = new Vector3(0, 0, 0);
 
-        // User-confirmed correct WASD mapping:
+        // A/D strafe along -/+ right
         if (Input.getKey(KeyCode.KeyW)) { move.x += forward.x; move.y += forward.y; move.z += forward.z; }
         if (Input.getKey(KeyCode.KeyS)) { move.x -= forward.x; move.y -= forward.y; move.z -= forward.z; }
-        if (Input.getKey(KeyCode.KeyA)) { move.x += right.x;   move.y += right.y;   move.z += right.z; }
-        if (Input.getKey(KeyCode.KeyD)) { move.x -= right.x;   move.y -= right.y;   move.z -= right.z; }
+        if (Input.getKey(KeyCode.KeyA)) { move.x -= right.x;   move.y -= right.y;   move.z -= right.z; }
+        if (Input.getKey(KeyCode.KeyD)) { move.x += right.x;   move.y += right.y;   move.z += right.z; }
         if (Input.getKey(KeyCode.Space)) { move.y += 1; }
         if (Input.getKey(KeyCode.ControlLeft) || Input.getKey(KeyCode.ControlRight)) { move.y -= 1; }
 
