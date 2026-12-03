@@ -290,9 +290,10 @@ export class ScrollRect extends UIBehaviour {
 
         // A wheel notch scrolls the axis that can actually move, so a vertical
         // list still responds on a device that only reports horizontal deltas.
-        const amount = (scroll.y !== 0 ? scroll.y : scroll.x) * this.scrollSensitivity;
-        if (this.vertical) this._move(0, -amount);
-        else if (this.horizontal) this._move(-amount, 0);
+        // Wheel up moves content toward 0, the top.
+        const amount = (scroll.y !== 0 ? scroll.y : -scroll.x) * this.scrollSensitivity;
+        if (this.vertical) this._move(0, amount);
+        else if (this.horizontal) this._move(amount, 0);
 
         this._velocity.set(0, 0);
         if (this.movementType !== ScrollMovementType.Unrestricted) this._clampNow();
