@@ -1,8 +1,10 @@
 import { Selectable, SelectableState } from "./Selectable";
+import { Application } from "../Application";
 import { Color } from "../math/Color";
 import { Mathf } from "../math/Mathf";
 import { UIEvent } from "./UIEvent";
-import { HASH_SEED, cssColor, hashBool, hashColor, hashNumber, hashString, roundedRectPath } from "./UIUtils";
+import { HASH_SEED, cssColor, hashBool, hashColor, hashNumber, hashString, roundedRectPath, snapshotInto } from "./UIUtils";
+import { Input } from "../Input";
 import type { PointerEventData } from "./PointerEventData";
 import type { Rect } from "../math/Rect";
 import { Serializable, SerializedField } from "../reflection/Decorators";
@@ -97,6 +99,18 @@ export class Dropdown extends Selectable {
     private _open: boolean = false;
 
     /**
+     * The dropdowns whose list is open this frame. Only an open list reacts to
+     * the wheel, so the per-frame pass walks this set instead of all instances.
+     */
+    private static readonly _openSet: Set<Dropdown> = new Set<Dropdown>();
+
+    /** Array form of {@link _openSet}; the source {@link snapshotInto} copies. */
+    private static readonly _openList: Dropdown[] = [];
+
+    /** Reused snapshot the per-frame pass walks — see {@link snapshotInto}. */
+    private static readonly _wheelPass: Dropdown[] = [];
+
+    /**
      * How far the control is lifted while its list is open. Large enough to clear
      * the hand-assigned orders a layout is likely to use, small enough to stay
      * below anything deliberately pinned above a dropdown.
@@ -165,6 +179,28 @@ export class Dropdown extends Selectable {
             : "";
     }
 
+    /**
+     * @internal
+     * Applies the wheel to every open list. Called from Application._loop right
+     * after the scroll views, so a wheel notch scrolls whichever list is open.
+     */
+    public static override _updateAll(): void {
+        // Snapshot first: a wheel handler must not see the set change under it.
+        const open = Dropdown._openList;
+        open.length = 0;
+        for (const d of Dropdown._openSet) open.push(d);
+
+        const pass = snapshotInto(open, Dropdown._wheelPass);
+        for (let i = 0; i < pass.length; i++) pass[i]._applyWheel();
+    }
+
+    /** @internal */
+    public static override _reset(): void {
+        Dropdown._openSet.clear();
+        Dropdown._openList.length = 0;
+        Dropdown._wheelPass.length = 0;
+    }
+
     /** Whether the list is currently open. */
     public get isOpen(): boolean { return this._open; }
 
@@ -177,6 +213,8 @@ export class Dropdown extends Selectable {
             // the one that gets clicked.
             this._closedSortingOrder = this.sortingOrder;
             this.sortingOrder = this._closedSortingOrder + Dropdown.OPEN_SORTING_BOOST;
+            Dropdown._openSet.add(this);
+            Dropdown._openList.push(this);
         }
         this._open = true;
         this._scrollTo(this._value);
@@ -186,6 +224,9 @@ export class Dropdown extends Selectable {
     public close(): void {
         if (this._open) this.sortingOrder = this._closedSortingOrder;
         this._open = false;
+        Dropdown._openSet.delete(this);
+        const idx = Dropdown._openList.indexOf(this);
+        if (idx >= 0) Dropdown._openList.splice(idx, 1);
         this._hoveredIndex = NO_SELECTION;
     }
 
@@ -413,8 +454,30 @@ export class Dropdown extends Selectable {
         this._scroll = Mathf.clamp(this._scroll, 0, maxScroll);
     }
 
+    /**
+     * Scrolls an open list by the wheel. Wheel up shows earlier options; the
+     * step is one option per notch and never less than one.
+     */
+    private _applyWheel(): void {
+        const y = Input.mouseScrollDelta.y;
+        if (y === 0 || !this._open) return;
+
+        const max = Math.max(0, this._options.length - this._visibleCount());
+        this._scroll = Mathf.clamp(
+            this._scroll - Math.sign(y) * Math.max(1, Math.round(Math.abs(y))),
+            0,
+            max,
+        );
+    }
+
     /** @internal Exposed for the state machine; a dropdown has no extra states. */
     public get isExpanded(): boolean {
         return this._open && this.state !== SelectableState.Disabled;
     }
 }
+
+// Registered at load, not imported by Application: Application sits under
+// Canvas, which Selectable reaches through EventSystem, so an
+// `Application -> Dropdown` import would evaluate this class while Selectable
+// is still in flight. The pass runs once per frame after the scroll views.
+Application._uiFramePasses.push(() => Dropdown._updateAll());

@@ -41,7 +41,7 @@ export { Behaviour } from "./core/Behaviour";
 export { ScriptableBehaviour } from "./core/ScriptableBehaviour";
 export { ScriptableObject } from "./core/ScriptableObject";
 export type { SerializedScriptableObject } from "./core/ScriptableObject";
-export { EngineObject } from "./core/EngineObject";
+export { EngineObject, HideFlags } from "./core/EngineObject";
 export { Input } from "./core/Input";
 export { KeyCode } from "./core/KeyCode";
 export { Gamepad, GamepadState, GamepadButton } from "./core/input/Gamepad";
@@ -170,7 +170,7 @@ export type { YieldInstruction } from "./core/Coroutine";
 // =====================
 // GRAPHICS
 // =====================
-export { Mesh, type MeshCombineInstance, type MeshPrimitive } from "./core/graphics/Mesh";
+export { Mesh, SubMesh, MeshTopology, IndexFormat, type MeshCombineInstance, type MeshPrimitive } from "./core/graphics/Mesh";
 export { Texture, FilterMode, TextureWrapMode } from "./core/graphics/Texture";
 export { Texture2D, TextureFormat } from "./core/graphics/Texture2D";
 export { RenderTexture, RenderTextureFormat } from "./core/graphics/RenderTexture";
@@ -377,9 +377,9 @@ export type {
 
 import { GameObject } from "./core/GameObject";
 import { Component } from "./core/Component";
-import { Transform } from "./core/Transform";
+import { Transform, Space } from "./core/Transform";
 import { Scene } from "./core/Scene";
-import { SceneManager } from "./core/SceneManager";
+import { SceneManager, LoadSceneMode } from "./core/SceneManager";
 import { Application, GraphicsPowerPreference } from "./core/Application";
 import { BuildInfo } from "./core/BuildInfo";
 import { GraphicsAPI } from "./core/rendering/RenderBackend";
@@ -388,7 +388,8 @@ import { Time } from "./core/Time";
 import { EngineSettings } from "./core/EngineSettings";
 import { Behaviour } from "./core/Behaviour";
 import { ScriptableBehaviour } from "./core/ScriptableBehaviour";
-import { EngineObject } from "./core/EngineObject";
+import { ScriptableObject } from "./core/ScriptableObject";
+import { EngineObject, HideFlags } from "./core/EngineObject";
 import { Input } from "./core/Input";
 import { KeyCode } from "./core/KeyCode";
 import { Gamepad, GamepadState, GamepadButton } from "./core/input/Gamepad";
@@ -400,15 +401,19 @@ import { FieldType } from "./core/reflection/Types";
 import { TypeRegistry } from "./core/reflection/TypeRegistry";
 import {
     Serializable, SerializedField, Range, Header, Tooltip, HideInInspector,
-    ExecuteAlways, ExecuteInEditMode,
-    getClassMeta, getAllFields,
+    ExecuteAlways, ExecuteInEditMode, ExecutionOrder,
+    getClassMeta, getAllFields, getExecutionOrder,
 } from "./core/reflection/Decorators";
 import { ValueSerializer } from "./core/serialization/ValueSerializer";
-import { SceneSerializer } from "./core/serialization/SceneSerializer";
+import { SceneSerializer, ASSET_FILE_FORMAT } from "./core/serialization/SceneSerializer";
 import { UnsupportedFormatError } from "./core/serialization/UnsupportedFormatError";
 import { MissingComponent, MissingValue } from "./core/serialization/MissingComponent";
 import { Prefab } from "./core/serialization/Prefab";
 import { AssetFiles } from "./core/serialization/AssetFiles";
+
+import { MemoryProfiler } from "./core/diagnostics/MemoryProfiler";
+import { Benchmark } from "./core/diagnostics/Benchmark";
+import { Profiler } from "./core/diagnostics/Profiler";
 
 import { PostProcessing } from "./core/postprocessing/PostProcessing";
 import { PostEffect } from "./core/postprocessing/PostEffect";
@@ -435,15 +440,17 @@ import { LoadHandle } from "./core/assets/LoadHandle";
 import { StreamingAssetSource } from "./core/assets/StreamingAssetSource";
 import { ZipAssetSource } from "./core/assets/ZipAssetSource";
 import { TextureStreaming } from "./core/assets/TextureStreaming";
-import { AssetPriority } from "./core/assets/StreamingManifest";
+import { AssetPriority, parseStreamingManifest, toScenarioManifest, normalizeAssetPath, normalizeScriptPath } from "./core/assets/StreamingManifest";
+import { AssetDatabase } from "./core/assets/AssetDatabase";
 import { JsonAsset, TextAsset, BinaryAsset } from "./core/assets/AssetTypes";
 
-import { Mesh } from "./core/graphics/Mesh";
+import { Mesh, SubMesh, MeshTopology, IndexFormat } from "./core/graphics/Mesh";
 import { Texture, FilterMode, TextureWrapMode } from "./core/graphics/Texture";
 import { Texture2D, TextureFormat } from "./core/graphics/Texture2D";
 import { RenderTexture, RenderTextureFormat } from "./core/graphics/RenderTexture";
 import { Cubemap } from "./core/graphics/Cubemap";
 import { Shader, ShaderPropertyType } from "./core/graphics/Shader";
+import { DEFAULT_VERTEX_SHADER } from "./core/graphics/ShaderSource";
 import { Material } from "./core/graphics/Material";
 import { StandardMaterial, MaterialRenderMode } from "./core/graphics/StandardMaterial";
 import { UnlitMaterial } from "./core/graphics/UnlitMaterial";
@@ -464,7 +471,7 @@ import { DirectionalLight } from "./core/components/DirectionalLight";
 import { PointLight } from "./core/components/PointLight";
 import { SpotLight } from "./core/components/SpotLight";
 import { AmbientLight } from "./core/components/AmbientLight";
-import { LODGroup } from "./core/components/LODGroup";
+import { LODGroup, LOD } from "./core/components/LODGroup";
 
 import { CameraState, CinemachineBlendStyle, CinemachineBody, CinemachineAim } from "./core/cinemachine/CinemachineCore";
 import { CinemachineVirtualCamera } from "./core/cinemachine/CinemachineVirtualCamera";
@@ -490,8 +497,8 @@ import { Collision, ContactPoint } from "./physics/Collision";
 
 import { AnimationClip } from "./core/animation/AnimationClip";
 import { Animation, AnimationWrapMode } from "./core/animation/Animation";
-import { Animator, AnimatorState, AnimatorTransition } from "./core/animation/Animator";
-import { BlendTree } from "./core/animation/BlendTree";
+import { Animator, AnimatorState, AnimatorTransition, AnimatorParameterType, AnimatorConditionMode } from "./core/animation/Animator";
+import { BlendTree, BlendTreeType } from "./core/animation/BlendTree";
 
 import { AudioClip } from "./core/audio/AudioClip";
 import { AudioSource, AudioRolloffMode } from "./core/audio/AudioSource";
@@ -534,7 +541,7 @@ import { VirtualJoystick } from "./core/ui/VirtualJoystick";
 import { Slider, SliderDirection } from "./core/ui/Slider";
 import { Toggle } from "./core/ui/Toggle";
 import { ToggleGroup } from "./core/ui/ToggleGroup";
-import { LayoutElement } from "./core/ui/LayoutElement";
+import { LayoutElement, LayoutUtility } from "./core/ui/LayoutElement";
 import {
     LayoutGroup, LinearLayoutGroup, LayoutPadding, LayoutAnchor,
     HorizontalLayoutGroup, VerticalLayoutGroup,
@@ -574,10 +581,10 @@ import { ScenarioCategory, ScenarioLoadState } from "./core/scenario/ScenarioTyp
  */
 const WebEngineTS = {
     // Core
-    GameObject, Component, Transform, Scene, SceneManager,
+    GameObject, Component, Transform, Space, Scene, SceneManager, LoadSceneMode,
     Application, GraphicsPowerPreference, GraphicsAPI, WebGLRenderBackend, BuildInfo,
-    Time, EngineSettings, Behaviour, ScriptableBehaviour,
-    EngineObject, Input, KeyCode,
+    Time, EngineSettings, Behaviour, ScriptableBehaviour, ScriptableObject,
+    EngineObject, HideFlags, Input, KeyCode,
     Gamepad, GamepadState, GamepadButton,
     Touch, TouchInfo, TouchPhase,
     DeviceSensors,
@@ -591,9 +598,9 @@ const WebEngineTS = {
     // Reflection / Serialization
     FieldType, TypeRegistry,
     Serializable, SerializedField, Range, Header, Tooltip, HideInInspector,
-    ExecuteAlways, ExecuteInEditMode,
-    getClassMeta, getAllFields,
-    ValueSerializer, SceneSerializer, UnsupportedFormatError, MissingComponent, MissingValue, Prefab, AssetFiles,
+    ExecuteAlways, ExecuteInEditMode, ExecutionOrder,
+    getClassMeta, getAllFields, getExecutionOrder,
+    ValueSerializer, SceneSerializer, ASSET_FILE_FORMAT, UnsupportedFormatError, MissingComponent, MissingValue, Prefab, AssetFiles,
 
     // Math
     Mathf, AnimationCurve, Keyframe, WrapMode, WeightedMode,
@@ -607,13 +614,14 @@ const WebEngineTS = {
 
     // Assets
     Resources, LoadHandle, JsonAsset, TextAsset, BinaryAsset,
-    StreamingAssetSource, ZipAssetSource, AssetPriority, TextureStreaming,
+    StreamingAssetSource, ZipAssetSource, AssetPriority, TextureStreaming, AssetDatabase,
+    parseStreamingManifest, toScenarioManifest, normalizeAssetPath, normalizeScriptPath,
 
     // Graphics
-    Mesh, Texture, FilterMode, TextureWrapMode,
+    Mesh, SubMesh, MeshTopology, IndexFormat, Texture, FilterMode, TextureWrapMode,
     Texture2D, TextureFormat, Cubemap,
     RenderTexture, RenderTextureFormat,
-    Shader, ShaderPropertyType,
+    Shader, ShaderPropertyType, DEFAULT_VERTEX_SHADER,
     Material, StandardMaterial, MaterialRenderMode, UnlitMaterial,
 
     // Render Settings
@@ -629,7 +637,7 @@ const WebEngineTS = {
     Camera, CameraClearFlags,
     Light, LightShadows, LightShadowResolution,
     DirectionalLight, PointLight, SpotLight, AmbientLight,
-    LODGroup,
+    LODGroup, LOD,
 
     // Cinemachine
     CameraState, CinemachineBlendStyle, CinemachineBody, CinemachineAim,
@@ -647,7 +655,8 @@ const WebEngineTS = {
 
     // Animation
     AnimationClip, Animation, AnimationWrapMode,
-    Animator, AnimatorState, AnimatorTransition, BlendTree,
+    Animator, AnimatorState, AnimatorTransition, BlendTree, BlendTreeType,
+    AnimatorParameterType, AnimatorConditionMode,
 
     // Audio
     AudioClip, AudioSource, AudioRolloffMode,
@@ -672,7 +681,7 @@ const WebEngineTS = {
     Navigation, NavigationMode, NavigationDirection,
     UIEvent, PointerEventData,
     Slider, SliderDirection, Toggle, ToggleGroup,
-    LayoutElement, LayoutGroup, LinearLayoutGroup, LayoutPadding, LayoutAnchor,
+    LayoutUtility, LayoutElement, LayoutGroup, LinearLayoutGroup, LayoutPadding, LayoutAnchor,
     GridLayoutGroup, GridStartCorner, GridStartAxis, GridConstraint,
     HorizontalLayoutGroup, VerticalLayoutGroup, ContentSizeFitter, FitMode,
     AspectRatioFitter, AspectMode,
@@ -680,6 +689,9 @@ const WebEngineTS = {
     Scrollbar, ScrollbarDirection, Dropdown,
     InputField, InputFieldContentType,
     UITween, UITweenHandle, UIEase,
+
+    // Diagnostics
+    MemoryProfiler, Benchmark, Profiler,
 
     // Scenario
     Scenario, ScenarioBehaviour, ScenarioAssets,

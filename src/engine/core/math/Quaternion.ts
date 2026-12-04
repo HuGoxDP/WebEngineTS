@@ -184,11 +184,15 @@ export class Quaternion {
 
         if (rMag < EngineSettings.Math.EPSILON) {
             // up and forward are parallel, pick different up
-            const altUp = Math.abs(forward.y) < 0.9 ? Vector3.up : Vector3.right;
+            const altUp = Math.abs(fy_temp) < 0.9 ? Vector3.up : Vector3.right;
             rx = altUp.y * fz - altUp.z * fy_temp;
             ry = altUp.z * fx - altUp.x * fz;
             rz = altUp.x * fy_temp - altUp.y * fx;
             rMag = Math.sqrt(rx * rx + ry * ry + rz * rz);
+            if (rMag < EngineSettings.Math.EPSILON) {
+                // Still degenerate (zero forward is handled above) — identity.
+                return result.set(0, 0, 0, 1);
+            }
         }
 
         rx /= rMag;
@@ -657,9 +661,15 @@ export class Quaternion {
 
     /**
      * Unity-style property: Get/set euler angles in degrees.
+     *
+     * The getter normalises each angle in [0, 360), as Unity does; the setter accepts any range.
      */
     get eulerAngles(): Vector3 {
-        return this.toEuler();
+        const e = this.toEuler();
+        e.x = ((e.x % 360) + 360) % 360;
+        e.y = ((e.y % 360) + 360) % 360;
+        e.z = ((e.z % 360) + 360) % 360;
+        return e;
     }
 
     set eulerAngles(value: Vector3) {

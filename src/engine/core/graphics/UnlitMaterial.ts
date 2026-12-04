@@ -35,12 +35,29 @@ import { FieldType } from "../reflection/Types.ts";
 @Serializable({ typeName: "UnlitMaterial", category: "Rendering" })
 export class UnlitMaterial extends Material {
 
-    constructor() {
-        super(Shader.Unlit);
+    /**
+     * Creates an Unlit material.
+     * @param source — when given, copies that material instead of using defaults.
+     */
+    constructor(source?: UnlitMaterial) {
+        super(source ?? Shader.Unlit);
+        if (source) return;
+
         this.name = "Unlit Material";
 
         // Initialize defaults
         this.color = Color.white;
+    }
+
+    // ==================== CLONE ====================
+
+    /**
+     * Creates a deep copy that stays an {@link UnlitMaterial}.
+     *
+     * @returns an Unlit material with identical properties.
+     */
+    public override clone(): UnlitMaterial {
+        return new UnlitMaterial(this);
     }
 
     // ==================== COLOR ====================

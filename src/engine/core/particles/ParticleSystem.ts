@@ -258,8 +258,7 @@ export class ParticleSystem extends Behaviour implements LayerCullable {
     }
 
     /**
-     * Stops emission.
-     * @param clearParticles If true, also removes all alive particles.
+     * Stops emission; existing particles finish their lifetime. Pass true to remove them.
      */
     public stop(clearParticles: boolean = false): void {
         this._playing = false;
@@ -373,45 +372,48 @@ export class ParticleSystem extends Behaviour implements LayerCullable {
     // ==================== PRIVATE: SIMULATION ====================
 
     private _simulate(dt: number): void {
-        if (!this._playing || this._paused) return;
+        if (this._paused) return;
         if (!this._geometry || !this._posAttr || !this._sizeAttr || !this._colorAttr) return;
+        if (!this._playing && this._aliveCount === 0) return;
 
-        // ── Handle start delay ──
-        if (this._delayRemaining > 0) {
-            this._delayRemaining -= dt;
-            if (this._delayRemaining > 0) return;
-            dt += this._delayRemaining; // use the overshoot
-            this._delayRemaining = 0;
-        }
-
-        this._time += dt;
-
-        // ── Emission ──
-        const emitting = this.looping || this._time <= this.duration;
-
-        if (emitting) {
-            // Continuous emission
-            this._emissionAccumulator += this.emissionRate * dt;
-            while (this._emissionAccumulator >= 1) {
-                this._emitOne();
-                this._emissionAccumulator -= 1;
+        if (this._playing) {
+            // ── Handle start delay ──
+            if (this._delayRemaining > 0) {
+                this._delayRemaining -= dt;
+                if (this._delayRemaining > 0) return;
+                dt += this._delayRemaining; // use the overshoot
+                this._delayRemaining = 0;
             }
 
-            // Bursts
-            const cycleTime = this.looping ? this._time % this.duration : this._time;
-            for (let i = 0; i < this.bursts.length; i++) {
-                if (!this._burstsFired[i] && cycleTime >= this.bursts[i].time) {
-                    this.emit(this.bursts[i].count);
-                    this._burstsFired[i] = true;
+            this._time += dt;
+
+            // ── Emission ──
+            const emitting = this.looping || this._time <= this.duration;
+
+            if (emitting) {
+                // Continuous emission
+                this._emissionAccumulator += this.emissionRate * dt;
+                while (this._emissionAccumulator >= 1) {
+                    this._emitOne();
+                    this._emissionAccumulator -= 1;
                 }
-            }
 
-            // Reset burst flags at the start of a new loop.
-            if (this.looping && cycleTime < dt) {
-                for (let i = 0; i < this._burstsFired.length; i++) this._burstsFired[i] = false;
+                // Bursts
+                const cycleTime = this.looping ? this._time % this.duration : this._time;
+                for (let i = 0; i < this.bursts.length; i++) {
+                    if (!this._burstsFired[i] && cycleTime >= this.bursts[i].time) {
+                        this.emit(this.bursts[i].count);
+                        this._burstsFired[i] = true;
+                    }
+                }
+
+                // Reset burst flags at the start of a new loop.
+                if (this.looping && cycleTime < dt) {
+                    for (let i = 0; i < this._burstsFired.length; i++) this._burstsFired[i] = false;
+                }
+            } else if (!this.looping && this._time > this.duration && this._aliveCount === 0) {
+                this._playing = false;
             }
-        } else if (!this.looping && this._time > this.duration && this._aliveCount === 0) {
-            this._playing = false;
         }
 
         // ── Update alive particles ──
@@ -429,16 +431,17 @@ export class ParticleSystem extends Behaviour implements LayerCullable {
             const life = this._remainLife[i] - dt;
             if (life <= 0) continue; // particle dies; skip compaction write
 
-            // Velocity
-            let vx = this._vx[i], vy = this._vy[i], vz = this._vz[i];
-            if (vol) { vx += vol.x; vy += vol.y; vz += vol.z; }
+            // Velocity (velocityOverLifetime is a per-second offset, not baked in)
+            const vx = this._vx[i];
+            let vy = this._vy[i];
+            const vz = this._vz[i];
             vy += g * dt;
             this._vx[i] = vx; this._vy[i] = vy; this._vz[i] = vz;
 
             // Position
-            const px = this._px[i] + vx * dt;
-            const py = this._py[i] + vy * dt;
-            const pz = this._pz[i] + vz * dt;
+            const px = this._px[i] + (vx + (vol ? vol.x : 0)) * dt;
+            const py = this._py[i] + (vy + (vol ? vol.y : 0)) * dt;
+            const pz = this._pz[i] + (vz + (vol ? vol.z : 0)) * dt;
             this._px[i] = px; this._py[i] = py; this._pz[i] = pz;
 
             // Age and lifetime-based modulations

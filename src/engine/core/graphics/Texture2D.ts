@@ -424,18 +424,23 @@ export class Texture2D extends Texture {
         }
 
         // Clip the source to the target first, then the destination to this
-        // texture. A negative destination clips into the rectangle and skips the
-        // same number of source pixels, so the source origin handed to the
-        // backend is `source.x + skipX, source.y + skipY` — never the destination.
+        // texture. A source clipped at the front moves the destination by the
+        // same amount, so the copied pixels land where they belong. A negative
+        // destination also clips into the rectangle and skips the same number
+        // of source pixels, so the source origin handed to the backend is
+        // `source.x + skipX, source.y + skipY` — never the destination.
         const srcLeft = Math.max(0, source.x);
         const srcTop = Math.max(0, source.y);
         const srcRight = Math.min(active.width, source.x + source.width);
         const srcBottom = Math.min(active.height, source.y + source.height);
 
-        const left = Math.max(0, destX);
-        const top = Math.max(0, destY);
-        const skipX = left - destX;
-        const skipY = top - destY;
+        const dx = destX + (srcLeft - source.x);
+        const dy = destY + (srcTop - source.y);
+
+        const left = Math.max(0, dx);
+        const top = Math.max(0, dy);
+        const skipX = left - dx;
+        const skipY = top - dy;
         const width = Math.min(srcRight - srcLeft - skipX, this._width - left);
         const height = Math.min(srcBottom - srcTop - skipY, this._height - top);
         if (width <= 0 || height <= 0) return;

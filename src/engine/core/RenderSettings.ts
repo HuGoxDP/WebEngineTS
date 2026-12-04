@@ -50,6 +50,9 @@ export class RenderSettings {
     /** Whether the skybox is dirty and needs sync to Three.js. */
     private static _skyboxDirty: boolean = false;
 
+    /** The skybox texture last written to the Three.js background/environment. */
+    private static _appliedSky: THREE.Texture | null = null;
+
     /**
      * The skybox cubemap for the scene background.
      *
@@ -244,6 +247,7 @@ export class RenderSettings {
         if (RenderSettings._skyboxDirty) {
             if (useSkybox && RenderSettings._skybox) {
                 threeScene.background = RenderSettings._skybox._internalThreeTexture;
+                RenderSettings._appliedSky = RenderSettings._skybox._internalThreeTexture;
             } else if (!useSkybox) {
                 // Let Application handle clear color
                 threeScene.background = null;
@@ -252,6 +256,17 @@ export class RenderSettings {
             // Also apply as environment for reflections (if no explicit env map)
             if (RenderSettings._skybox && !RenderSettings._environmentReflections) {
                 threeScene.environment = RenderSettings._skybox._internalThreeTexture as THREE.Texture;
+                RenderSettings._appliedSky = RenderSettings._skybox._internalThreeTexture as THREE.Texture;
+            }
+
+            // Removing the skybox clears exactly the texture it applied — a
+            // foreign background or an explicit environment map stays.
+            if (RenderSettings._skybox === null && RenderSettings._appliedSky !== null) {
+                if (threeScene.background === RenderSettings._appliedSky) threeScene.background = null;
+                if (threeScene.environment === RenderSettings._appliedSky && !RenderSettings._environmentReflections) {
+                    threeScene.environment = null;
+                }
+                RenderSettings._appliedSky = null;
             }
 
             RenderSettings._skyboxDirty = false;
@@ -260,6 +275,7 @@ export class RenderSettings {
         // Update background each frame based on camera clear flags
         if (useSkybox && RenderSettings._skybox) {
             threeScene.background = RenderSettings._skybox._internalThreeTexture;
+            RenderSettings._appliedSky = RenderSettings._skybox._internalThreeTexture;
         } else if (!useSkybox) {
             threeScene.background = null;
         }
@@ -270,6 +286,7 @@ export class RenderSettings {
                 threeScene.environment = RenderSettings._environmentReflections._internalThreeTexture as THREE.Texture;
             } else if (RenderSettings._skybox) {
                 threeScene.environment = RenderSettings._skybox._internalThreeTexture as THREE.Texture;
+                RenderSettings._appliedSky = RenderSettings._skybox._internalThreeTexture as THREE.Texture;
             } else {
                 threeScene.environment = null;
             }
@@ -298,6 +315,34 @@ export class RenderSettings {
                 threeScene.fog = null;
             }
             RenderSettings._fogDirty = false;
+        }
+
+        RenderSettings._syncAmbient(threeScene);
+    }
+
+    /**
+     * @internal
+     * Applies {@link ambientColor} to the scene's RenderSettings-owned ambient
+     * light, creating it the first time. Found by tag so several cameras
+     * syncing in one frame never add a second one.
+     */
+    private static _syncAmbient(threeScene: THREE.Scene): void {
+        let light = threeScene.children.find(
+            (child) => (child.userData as { renderSettingsAmbient?: boolean }).renderSettingsAmbient === true,
+        ) as THREE.AmbientLight | undefined;
+
+        if (!light) {
+            light = new THREE.AmbientLight(0xffffff, 1);
+            light.userData.renderSettingsAmbient = true;
+            light.name = "RenderSettings.ambient";
+            threeScene.add(light);
+            RenderSettings._ambientDirty = true;
+        }
+
+        if (RenderSettings._ambientDirty) {
+            const c = RenderSettings._ambientColor;
+            light.color.setRGB(c.r, c.g, c.b, THREE.SRGBColorSpace);
+            RenderSettings._ambientDirty = false;
         }
     }
 
