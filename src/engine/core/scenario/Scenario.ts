@@ -638,7 +638,8 @@ export class Scenario extends EngineObject {
             // truth.
             if (this._importAborted || this.loadState === ScenarioLoadState.Unloaded) return;
 
-            console.error("[Scenario] Failed to run:", error);
+            const message = error instanceof Error ? error.message : String(error);
+            console.error(`[Scenario] Failed to run: ${message}`);
 
             // Nothing half-built survives. This method creates a Scene, installs
             // the asset source, mints script blob URLs and may run an entry

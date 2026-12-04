@@ -6,6 +6,8 @@ import { ScenarioLoadState } from "../src/engine/core/scenario/ScenarioTypes";
 import { SceneManager } from "../src/engine/core/SceneManager";
 import { Resources } from "../src/engine/core/assets/Resources";
 import { AssetDatabase } from "../src/engine/core/assets/AssetDatabase";
+import { Behaviour } from "../src/engine/core/Behaviour";
+import { Serializable } from "../src/engine/core/reflection/Decorators";
 
 /**
  * MS-3 AC-29 (DEBT -62): unloading a scenario while its scripts are still
@@ -47,26 +49,18 @@ function scriptCode(tag: string, path: string): string {
         `export const ${path.replace(/\W/g, "_")} = ${JSON.stringify(path)};\n`;
 }
 
-/**
- * A non-entry script that, instead of evaluating immediately, waits on a
- * gate the test controls: it resolves only when the test releases it. The
- * pre-linker rewrites `import { __gate } from "./gate.js"` to the blob URL,
- * so the gate module is part of the import graph and the import of the
- * waiting script does not settle until the gate does.
- */
-function gateCode(): string {
-    return `const __gate = new Promise(resolve => {\n` +
+
+
+function waitingScriptCode(tag: string, path: string): string {
+    // The waiting script polls `globalThis` for the gate release — no import
+    // of the gate module, so no relative-specifier resolution is needed and
+    // the `data:` URL seam the test installs is enough to keep it pending.
+    return `// ${tag}\n` +
+        `await new Promise(resolve => {\n` +
         `    const t = setInterval(() => {\n` +
         `        if (globalThis.__de1GateReleased) { clearInterval(t); resolve(); }\n` +
         `    }, 5);\n` +
         `});\n` +
-        `export { __gate };\n`;
-}
-
-function waitingScriptCode(tag: string, path: string, gateSpec: string): string {
-    return `// ${tag}\n` +
-        `import { __gate } from ${JSON.stringify(gateSpec)};\n` +
-        `await __gate;\n` +
         `globalThis.__de1Order.push(${JSON.stringify(path)});\n` +
         `export const ${path.replace(/\W/g, "_")} = ${JSON.stringify(path)};\n`;
 }
@@ -104,7 +98,9 @@ async function loaded(
     vi.spyOn(URL, "createObjectURL").mockImplementation(
         (blob: Blob | MediaSource) =>
             "data:text/javascript," +
-            encodeURIComponent((blob as unknown as { parts: string[] }).parts.join("")),
+            encodeURIComponent(
+                (blob as unknown as { parts: string[] }).parts.join(""),
+            ),
     );
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     return scenario;
@@ -116,7 +112,7 @@ declare global {
 }
 
 beforeEach(() => {
-    vi.stubGlobal(BRIDGE, { ScenarioBehaviour });
+    vi.stubGlobal(BRIDGE, { ScenarioBehaviour, Behaviour, Serializable });
     vi.stubGlobal("__de1Order", []);
     vi.stubGlobal("__de1GateReleased", false);
     vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -139,9 +135,8 @@ describe("unloading a scenario while its scripts are still importing", () => {
         // evaluated before the gate held.
         const scripts: Record<string, string> = {
             "scripts/main.js": entryCode("de1-dw-2-1"),
-            "scripts/gate.js": gateCode(),
             "scripts/a.js": scriptCode("de1-dw-2-1-a", "scripts/a.js"),
-            "scripts/b.js": waitingScriptCode("de1-dw-2-1-b", "scripts/b.js", "./gate.js"),
+            "scripts/b.js": waitingScriptCode("de1-dw-2-1-b", "scripts/b.js"),
         };
         const scenario = await loaded(scripts);
 
@@ -159,10 +154,13 @@ describe("unloading a scenario while its scripts are still importing", () => {
         globalThis.__de1GateReleased = true;
 
         // `run()` resolves, not rejects, and nothing at all was logged about
-        // the pending script.
+        // the pending script. The SceneManager warn is expected: unloadScene
+        // refuses to unload the last loaded scene and Scenario.unload()
+        // loads a fresh Default Scene in its place.
         await expect(runPromise).resolves.toBeUndefined();
         expect(error).not.toHaveBeenCalled();
-        expect(warn).not.toHaveBeenCalled();
+        const warnCalls = vi.mocked(console.warn).mock.calls.map(c => c[0] as string);
+        expect(warnCalls).toEqual(["[SceneManager] Refusing to unload the only loaded scene."]);
         expect(scenario.isLoaded).toBe(false);
         expect(scenario.loadState).toBe(ScenarioLoadState.Unloaded);
         expect(Scenario.current).toBeNull();
@@ -177,7 +175,7 @@ describe("unloading a scenario while its scripts are still importing", () => {
 
         const broken =
             `// de1-dw-2-2-broken\n` +
-            `const { Behaviour } = globalThis.${BRIDGE};\n` +
+            `const { Serializable, Behaviour } = globalThis.${BRIDGE};\n` +
             `throw new Error("boom");\n` +
             `Serializable({ typeName: "De1.Broken" })(class extends Behaviour {});\n`;
         const scripts: Record<string, string> = {
@@ -219,7 +217,7 @@ describe("unloading a scenario while its scripts are still importing", () => {
         await expect(scenario.run()).rejects.toThrow("awake boom");
         expect(error).toHaveBeenCalled();
         expect((error.mock.calls[0][0] as string)).toMatch(
-            /^\[Scenario\] Failed to run: /,
+            /^\[Scenario\] Failed to run: awake boom/,
         );
         expect(scenario.loadState).toBe(ScenarioLoadState.Error);
         expect(Scenario.current).toBeNull();
