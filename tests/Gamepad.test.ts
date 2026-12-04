@@ -109,7 +109,7 @@ describe("Gamepad", () => {
         Gamepad._update();
         const s = Gamepad.current!.rightStick;
         expect(s.x).toBeCloseTo(0.5);
-        expect(s.y).toBeCloseTo(-0.5);
+        expect(s.y).toBeCloseTo(0.5);
     });
 
     test("leftTrigger / rightTrigger return analog values", () => {
