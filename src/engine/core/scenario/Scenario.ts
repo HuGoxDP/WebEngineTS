@@ -258,6 +258,14 @@ export class Scenario extends EngineObject {
      */
     private _scriptBlobUrlMap: Map<string, string> = new Map();
 
+    /**
+     * Set the moment {@link run} hands off to a script import and a concurrent
+     * {@link unload} happens: the import is released into a host that has
+     * already torn the scenario down, so the remainder of `run` must stop
+     * quietly rather than report a "failed to load" the host did not ask for.
+     */
+    private _importAborted: boolean = false;
+
     /** Progress callback. */
     private _onProgressCallback?: (progress: IScenarioLoadProgress) => void;
 
@@ -597,6 +605,12 @@ export class Scenario extends EngineObject {
             // Every other script of the scenario, so its component classes
             // are registered before awake — Unity parity.
             await this._importRemainingScripts();
+            // An unload during the import releases it into a host that has
+            // already torn the scenario down: nothing left to build, and no
+            // "Failed to run" or per-script "failed to load" the host did not
+            // ask for. Return quietly and let the already-run `unload()`
+            // stand.
+            if (this._importAborted) return;
 
             // Awake — the scenario builds its world here (may be async)
             await this._entryPoint._systemInit(context);
@@ -613,6 +627,17 @@ export class Scenario extends EngineObject {
             console.log(`[Scenario] Running: ${this._manifest.name}`);
 
         } catch (error) {
+            // An unload on the host's own account (a deliberate teardown, not
+            // a script failure) leaves the state `Unloaded`: nothing is left to
+            // clean up, and the host did not ask for a "Failed to run" here.
+            // `_importAborted` is the live signal — set by `unload()` and never
+            // reset inside `run`, so it means a concurrent teardown, not a
+            // script failure. The `Unloaded` comparison is the belt-and-
+            // suspenders read: a future change could reset the flag between
+            // the teardown and the catch, and the state would still tell the
+            // truth.
+            if (this._importAborted || this.loadState === ScenarioLoadState.Unloaded) return;
+
             console.error("[Scenario] Failed to run:", error);
 
             // Nothing half-built survives. This method creates a Scene, installs
@@ -783,6 +808,11 @@ export class Scenario extends EngineObject {
     public unload(): void {
         if (this._loadState === ScenarioLoadState.Unloaded) return;
 
+        // A concurrent `run` is awaiting a script import at this very moment:
+        // the import will release into an already-torn-down scenario, so tell
+        // it to stop quietly and report nothing.
+        this._importAborted = true;
+
         console.log(`[Scenario] Unloading: ${this.name}`);
 
         // 1. Entry point teardown
@@ -833,7 +863,13 @@ export class Scenario extends EngineObject {
         this._timeToFirstFrame = -1;
         this._deferredLoadStarted = false;
 
-        // 6. Update state
+        // 6. Update state. `_importAborted` outlives this `unload` call: a
+        //    `run()` that was awaiting a script import when the host called
+        //    `unload` will resume after the import settles and read the flag
+        //    there. Clearing it here would let that late resume fall through
+        //    to the catch and log "Failed to run" — the exact noise the flag
+        //    exists to suppress. It is reset at the top of each `run()` call
+        //    instead, because a new scenario run is a fresh lifecycle.
         this._loadState = ScenarioLoadState.Unloaded;
 
         if (Scenario._current === this) {
@@ -1116,10 +1152,16 @@ export class Scenario extends EngineObject {
 
         for (const path of paths) {
             const blobUrl = this._scriptBlobUrlMap.get(path)!;
+            this._importAborted = false;
             try {
                 await import(/* @vite-ignore */ blobUrl);
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
+                // An `unload()` ran while this import was pending (a host
+                // teardown, not a script failure): the host already saw its
+                // "Unloading" line, and a per-script "failed to load" would
+                // be noise it did not ask for.
+                if (this._importAborted) return;
                 console.error(`[Scenario] Script "${path}" failed to load: ${message}`);
             }
         }
