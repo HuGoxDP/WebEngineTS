@@ -144,6 +144,12 @@ the benchmark suite reads this file to decide whether it has to re-measure.
 - **Physics bodies behave the way Unity's do.** `Rigidbody.drag` is applied in engine units, an `AddForce` through the centre of mass adds no torque while an offset force does, a contact reports a normal per receiver, a sleeping body reports no `OnCollisionExit`, and a layer changed at runtime reaches the collision filter on the next step. Pinned by `tests/RigidbodyDrag.test.ts`, `tests/AddForceAtCenterOfMass.test.ts`, `tests/ContactNormalPerReceiver.test.ts`, `tests/SleepNoExit.test.ts` and `tests/LayerChangeFilter.test.ts`.
 
 
+- **MS-3 BH1-E1a: `Time.timeScale` now scales the fixed step, and the loop is driven by `fixedDeltaTime` / `maximumDeltaTime`.** A scale of 0 pauses `fixedUpdate` and physics instead of only slowing the clock, and the two time properties decide the step count and the catch-up cap. Simulated numbers change only for content that sets `timeScale` ≠ 1 or those two properties.
+
+- **MS-3 BH1-E5a: a cloned material keeps its concrete class, and `alphaTest` follows `renderMode`.** Cloning a Standard or Unlit material no longer degrades it to the base class, `alphaTest` is enabled for Cutout only, and a multi-sub-mesh mesh registers its geometry groups — rendered output of multi-material meshes changes.
+
+- **MS-3 BH1-E5b: colours are read as sRGB and `RenderSettings.ambientColor` is applied.** A camera background colour converts to linear exactly as a material colour does (a given colour renders darker — 0.5 shows as 0.5, not 0.735), the cubemap factories tag their textures sRGB, and the default grey 0.2 ambient now lights every scene, so rendered output changes and the benchmark must be re-measured. A null `RenderSettings.skybox` clears the skybox and its reflections, and `PostEffect.enabled` takes effect after the first render.
+
 ### Fixed
 
 - **`Camera.render()` draws a mesh edited in the same frame.** Since a mesh data write became deferred — it only
@@ -184,6 +190,14 @@ the benchmark suite reads this file to decide whether it has to re-measure.
 
 
 - `Application.dispose()` resets the layer collision matrix and the culling-owner registry; unloading a scenario while its scripts are still importing no longer logs "failed to load" per script or rejects `run()`. No rendered or measured number changes.
+
+- **MS-3 BH1-E1c: `DontDestroyOnLoad(component)` keeps the component's root GameObject.** A root that moves to the new scene, or survives the unload, takes its descendants with it.
+
+- **MS-3 BH1-E2b: degenerate quaternion rotations, `deltaAngle` half turns and `smoothDamp` aliasing are handled.** `lookRotation` falls back instead of producing a NaN rotation when the forward/up pair is degenerate, `deltaAngle` returns the half turn, `smoothDamp` no longer aliases when its output is its input, a world read flushes dirty ancestors first, `setParent` refuses a cycle, and `eulerAngles` normalises to `[0, 360)`.
+
+- **MS-3 BH1-E4: `ScrollRect` wheel direction follows Unity, and the UI ordering and layout edge cases are corrected.** Wheel up moves the view toward the top (content `anchoredPosition.y` toward 0) instead of away from it, an open `Dropdown` scrolls with the wheel, and layout groups on a panel whose pivot is not (0,0), `setAsLastSibling` / `setSiblingIndex` draw and hit order, the Scrollbar handle grab and the `Radial90` counter-clockwise fill now behave as in Unity.
+
+- **MS-3 BH1-E6: a scenario's entry `awake()` may be async, and two serialization defects are fixed.** `start`, `update`, `fixedUpdate` and `lateUpdate` stay quiet until the entry's awaited `awake()` resolves, `Gradient.mode` (`Fixed`) survives save, load and `Instantiate` while an absent or unknown mode reads as `Blend` instead of throwing, and an asset reference in an array slot fills that slot rather than replacing the whole field with a scalar.
 
 ---
 
