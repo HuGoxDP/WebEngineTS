@@ -192,8 +192,11 @@ export class Debug {
     /** Host-controlled log capture; off by default and refused while the host lock is closed. */
     public static readonly capture = new _Capture();
 
+    /** Logs to the console, like Unity's `Debug.Log`. */
     public static log(...args: unknown[]): void { console.log(...args); }
+    /** Logs a warning to the console. */
     public static warn(...args: unknown[]): void { console.warn(...args); }
+    /** Logs an error to the console. */
     public static error(...args: unknown[]): void { console.error(...args); }
 
     /** Logs an error when `condition` is falsy. */
