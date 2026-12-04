@@ -81,3 +81,15 @@ export function _recordMovesFor(walk: number): number {
 export function _noteMoved(go: GameObject): void {
     if (recording !== 0 && go._mayMissWalk(recording)) _movedInWalk.push(go);
 }
+
+let _pendingStarts = 0;
+
+/** @internal Counts behaviours that may still need Start; the Start pass is skipped at zero. */
+export function _addPendingStarts(delta: number): void {
+    _pendingStarts += delta;
+}
+
+/** @internal */
+export function _hasPendingStarts(): boolean {
+    return _pendingStarts > 0;
+}

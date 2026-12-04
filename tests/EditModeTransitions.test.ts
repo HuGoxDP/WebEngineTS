@@ -90,7 +90,7 @@ describe("the wake pass on entering play mode", () => {
 
         SceneManager.activeScene._update();
         expect(log.slice(6)).toEqual([
-            "A.start", "A.update", "B.start", "B.update", "C.start", "C.update",
+            "A.start", "B.start", "C.start", "A.update", "B.update", "C.update",
         ]);
 
         SceneManager.activeScene._lateUpdate();

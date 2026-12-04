@@ -2,15 +2,16 @@
 
 import * as THREE from "three";
 import { _executionOrderPasses } from "./reflection/Decorators.ts";
-import { _beginUpdateWalk, _movedInWalk, _recordMovesFor } from "./_UpdateWalk.ts";
+import { _beginUpdateWalk, _hasPendingStarts, _movedInWalk, _recordMovesFor } from "./_UpdateWalk.ts";
 import type { GameObject } from "./GameObject.ts";
 import type { Component } from "./Component.ts";
 
 /** Which per-frame callback a walk runs. */
-type UpdatePass = 0 | 1 | 2;
+type UpdatePass = 0 | 1 | 2 | 3;
 const PASS_FIXED_UPDATE = 0;
 const PASS_UPDATE = 1;
 const PASS_LATE_UPDATE = 2;
+const PASS_START = 3;
 
 /**
  * A container for all {@link GameObject GameObjects} in a scene.
@@ -433,6 +434,7 @@ export class Scene {
      * of the walk (see {@link _walk}).
      */
     public _update(): void {
+        if (_hasPendingStarts()) this._runPass(PASS_START);
         this._runPass(PASS_UPDATE);
     }
 
@@ -507,6 +509,7 @@ export class Scene {
             case PASS_FIXED_UPDATE: go._systemFixedUpdate(order, walk); break;
             case PASS_UPDATE: go._systemUpdate(order, walk); break;
             case PASS_LATE_UPDATE: go._systemLateUpdate(order, walk); break;
+            case PASS_START: go._systemStart(order, walk); break;
         }
     }
 

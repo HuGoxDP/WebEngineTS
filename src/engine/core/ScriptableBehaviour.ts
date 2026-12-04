@@ -6,6 +6,7 @@ import { Coroutine, CoroutineRunner, YieldInstruction } from "./Coroutine.ts";
 import type { GameObject } from "./GameObject.ts";
 import { _isEditMode } from "./_PlayMode.ts";
 import { _executesInEditMode } from "./reflection/Decorators.ts";
+import { _addPendingStarts } from "./_UpdateWalk.ts";
 
 /**
  * Base class for all user scripts.
@@ -151,6 +152,7 @@ export class ScriptableBehaviour extends Behaviour {
         // `new.target`, not the constructor: the opt-in belongs to the class
         // actually being constructed, which is what the decorator marked.
         this._runsInEditMode = _executesInEditMode(new.target);
+        _addPendingStarts(1);
     }
 
     // ==================== COROUTINE API ====================
@@ -390,11 +392,32 @@ export class ScriptableBehaviour extends Behaviour {
      * still happens; only the user callback is skipped.
      */
     protected override _invokeOnDestroy(): void {
+        this._markStarted();
         if (!this._awakeCalled) {
             this._coroutineRunner?.stopAllCoroutines();
             return;
         }
         super._invokeOnDestroy();
+    }
+
+    /**
+     * @internal
+     * Called by the engine's Start pass (via `GameObject._systemStart`),
+     * before any Update of the frame.
+     */
+    public _systemStart(): void {
+        if (!this.exists() || !this.gameObject.activeInHierarchy) return;
+        if (!this._lifecycleAllowed()) return;
+
+        if (!ScriptableBehaviour.isolateCallbackErrors) {
+            this._runStart();
+            return;
+        }
+        try {
+            this._runStart();
+        } catch (error) {
+            this._onCallbackError("start", error);
+        }
     }
 
     /**
@@ -473,14 +496,38 @@ export class ScriptableBehaviour extends Behaviour {
         }
     }
 
+    private _markStarted(): void {
+        if (this._started) return;
+        this._started = true;
+        _addPendingStarts(-1);
+    }
+
+    private _runStart(): void {
+        if (!this.enabled || this._started) return;
+
+        CoroutineRunner._deferDepth++;
+        try {
+            this.start();
+        } finally {
+            CoroutineRunner._deferDepth--;
+        }
+
+        this._markStarted();
+    }
+
     private _runUpdate(): void {
         if (this.enabled) {
-            if (!this._started) {
-                this.start();
-                this._started = true;
-            }
+            CoroutineRunner._deferDepth++;
+            try {
+                if (!this._started) {
+                    this.start();
+                    this._markStarted();
+                }
 
-            this.update();
+                this.update();
+            } finally {
+                CoroutineRunner._deferDepth--;
+            }
         }
 
         // Ticked whatever `enabled` says, after user Update (Unity order).
