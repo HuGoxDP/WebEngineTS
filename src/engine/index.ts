@@ -205,6 +205,7 @@ export { SpriteRenderer, SpriteBillboardMode } from "./core/components/SpriteRen
 // Diagnostic
 // =====================
 export { Debug, type LogEntry } from './core/diagnostics/Debug';
+export { RuntimeBridge, type WebEngineBridgeV1, type R, type TreeNode, type BridgeErrorCode } from './core/diagnostics/RuntimeBridge';
 export { MemoryProfiler, type MemoryReport } from './core/diagnostics/MemoryProfiler';
 export {
     Benchmark,
