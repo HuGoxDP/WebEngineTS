@@ -60,6 +60,16 @@ export abstract class LayerCulling {
     }
 
     /**
+     * @internal Drops every owner and any pending hide; called on
+     * `Application.dispose`, so a culling registry owned by one realm's
+     * renderers does not leak into the next scenario in the same page.
+     */
+    static _reset(): void {
+        LayerCulling._owners.clear();
+        LayerCulling._hidden.length = 0;
+    }
+
+    /**
      * @internal
      * Hides every tracked, currently visible object whose owner's layer bit
      * (`1 << gameObject.layer`) is not in `mask`, and returns a mark for

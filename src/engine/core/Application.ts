@@ -17,6 +17,8 @@ import { BuildInfo } from "./BuildInfo.ts";
 import type { IEngineBuildInfo } from "./BuildInfo.ts";
 import { Transform } from "./Transform.ts";
 import { Physics } from "../physics/Physics.ts";
+import { LayerCollisionMatrix } from "../physics/LayerCollisionMatrix.ts";
+import { LayerCulling } from "./rendering/LayerCulling.ts";
 import { Animation } from "./animation/Animation.ts";
 import { Animator } from "./animation/Animator.ts";
 import { AudioListener } from "./audio/AudioListener.ts";
@@ -775,6 +777,13 @@ export class Application {
         // with the defaults. It runs after the scenario unload (components
         // unregister from physics in `onDisable`) and after the loop stopped,
         // and nothing below reads physics state.
+        // The layer collision matrix and the culling-owner registry are static
+        // state too: a scenario's `ignoreLayerCollision` or a renderer that
+        // skipped `onDestroy` would otherwise leak into the next realm. The
+        // matrix reset runs before `Physics._reset` so it walks live
+        // colliders through the change handler while the world still exists.
+        LayerCollisionMatrix.reset();
+        LayerCulling._reset();
         Physics._reset();
 
         // Queued texture releases belong to the loop that would have run them.
