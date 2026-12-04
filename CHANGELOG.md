@@ -182,6 +182,9 @@ the benchmark suite reads this file to decide whether it has to re-measure.
 - **`Texture2D.readPixels()` places a source clipped by the screen edge, and screen-space LOD still selects after the main camera's target is gone.** A negative readback origin advances the clipped source into the texture instead of dropping the pixels, and `LODGroup` keeps measuring against the screen after a `targetTexture` camera is destroyed. Pinned by `tests/ReadPixelsNegativeSource.test.ts` and `tests/LODScreenCameraDestroyedTarget.test.ts`.
 
 
+
+- `Application.dispose()` resets the layer collision matrix and the culling-owner registry; unloading a scenario while its scripts are still importing no longer logs "failed to load" per script or rejects `run()`. No rendered or measured number changes.
+
 ---
 
 ## [0.3.0] - 2026-11-12
