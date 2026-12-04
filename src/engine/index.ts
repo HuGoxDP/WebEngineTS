@@ -204,6 +204,7 @@ export { SpriteRenderer, SpriteBillboardMode } from "./core/components/SpriteRen
 // =====================
 // Diagnostic
 // =====================
+export { Debug, type LogEntry } from './core/diagnostics/Debug';
 export { MemoryProfiler, type MemoryReport } from './core/diagnostics/MemoryProfiler';
 export {
     Benchmark,
