@@ -26,7 +26,7 @@ Import everything from `"WebEngineTS"`. Never import `three`.
 | `MonoBehaviour` | `ScriptableBehaviour` | Lifecycle is lower-case: `awake`, `start`, `update`, `fixedUpdate`, `lateUpdate`, `onDestroy`; `onEnable`/`onDisable` are protected hooks. Coroutines: `startCoroutine(function* () { yield new WaitForSeconds(1); })`, `stopCoroutine`. |
 | scenario entry class | `ScenarioBehaviour` | Not a component: no Transform. One per scenario, default export; `awake` may be async. `reportResult({ score })` reports to the host. |
 | `ScriptableObject` | `ScriptableObject` | |
-| `UnityEngine.Object` | `EngineObject` | `EngineObject.Instantiate(obj)`, `EngineObject.Destroy(obj, delay?)`, `EngineObject.DontDestroyOnLoad`, `EngineObject.FindObjectOfType(Type)`, `FindObjectsOfType`. missing: global `Instantiate` / `Destroy`. |
+| `UnityEngine.Object` | `EngineObject` | `EngineObject.Instantiate(obj)`, `EngineObject.Destroy(obj, delay?)`, `EngineObject.DontDestroyOnLoad`, `EngineObject.FindObjectOfType(Type)`, `FindObjectsOfType`. missing: a global Instantiate or Destroy function (use the statics above). |
 | `Time` | `Time` | `deltaTime`, `fixedDeltaTime`, `time`, `timeScale`, `unscaledDeltaTime`, `unscaledTime`, `frameCount`, `smoothDeltaTime`, `realtimeSinceStartup`. |
 | `Input` | `Input` | `getKey`, `getKeyDown`, `getKeyUp`, `getMouseButton*`, `mousePosition`, `mouseDelta`, `mouseScrollDelta`, `anyKey`, `lockCursor`/`unlockCursor`. `getAxis` currently always returns 0 (engine gap G10): read keys instead. Also `Gamepad` and `Touch`. |
 | `KeyCode` | `KeyCode` | Enum of DOM `KeyboardEvent.code` values. |
@@ -37,7 +37,8 @@ Import everything from `"WebEngineTS"`. Never import `three`.
 | `Physics` | `Physics` | `Physics.raycast(ray, hitInfo?, maxDistance?)` returns a boolean and fills the `RaycastHit` you pass in (no `out`). `gravity`, `overlapSphere`, `checkSphere`. missing: `RaycastAll`, `BoxCast`, `SphereCast`, `OverlapBox`, a layer-mask argument. |
 | `Rigidbody` | `Rigidbody` | `mass`, `drag`, `useGravity`, `isKinematic`, `velocity`, `addForce(.., ForceMode)`, `addTorque`. |
 | `Collider` | `Collider`, `BoxCollider`, `SphereCollider`, `CapsuleCollider` | `isTrigger`, `sharedMaterial` (`PhysicMaterial`). missing: `MeshCollider`, `CharacterController`, 2D physics. |
-| `OnCollisionEnter`, `OnTriggerEnter` | missing | Poll with `Physics.overlapSphere` or raycasts. |
+| `OnCollisionEnter/Stay/Exit(Collision)` | `onCollisionEnter(collision: Collision)`, `onCollisionStay(collision: Collision)`, `onCollisionExit(collision: Collision)` | Public methods on a `ScriptableBehaviour` subclass; not exports, so they are not in `llms-full.txt`. `Collision` has `collider`, `gameObject`, `relativeVelocity`, `contacts`; on exit the velocity is zero and `contacts` empty. Delivered only to enabled scripts on active GameObjects, when neither collider is a trigger. |
+| `OnTriggerEnter/Stay/Exit(Collider)` | `onTriggerEnter(other: Collider)`, `onTriggerStay(other: Collider)`, `onTriggerExit(other: Collider)` | Same delivery rules; used when either collider has `isTrigger`. |
 | `Material` | `Material`, `StandardMaterial` | `color`, `mainTexture`, `setColor`, `setFloat`, `setTexture`, `shader`. `sharedMaterial` shares, `material` clones on first write. |
 | `Shader` | `Shader` | `Shader.Find`, `Shader.create` for custom GLSL; built-ins `Shader.Standard`, `Unlit`, `Diffuse`. |
 | `Camera` | `Camera` | `Camera.main` (tag `MainCamera`), `fieldOfView`, `orthographic`, `orthographicSize`, `nearClipPlane`, `farClipPlane`, `backgroundColor`, `clearFlags`, `cullingMask`, `viewport`, `worldToScreenPoint`, `screenPointToRay`, `targetTexture`. |

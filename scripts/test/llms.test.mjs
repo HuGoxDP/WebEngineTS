@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -164,4 +164,35 @@ test("the scenario guide embeds the example scenario files verbatim", () => {
         assert.ok(guide.includes(read(file).trimEnd()), `${file} drifted from scenario-guide.md`);
     }
     assert.equal((read("example-scenario/scripts/Scenario.ts").match(/extends ScenarioBehaviour/g) ?? []).length, 1);
+});
+
+/** Every identifier unity-map.md says is missing: rows whose WebEngineTS cell is `missing`, and `missing:` notes. */
+function claimedMissing(map) {
+    const names = new Set();
+    for (const line of map.split(/\r?\n/).filter(l => l.startsWith("|"))) {
+        const cells = line.split("|").slice(1, -1).map(c => c.trim());
+        const ticks = c => [...c.matchAll(/`([A-Za-z_][\w]*)(?:\([^`]*\))?`/g)].map(m => m[1]);
+        if (cells[1] === "missing") cells[0].split(",").flatMap(ticks).forEach(n => names.add(n));
+        const note = cells[2]?.match(/missing:(.*)$/)?.[1];
+        if (note) ticks(note).forEach(n => names.add(n));
+    }
+    return names;
+}
+
+function sourceFiles(dir) {
+    return readdirSync(dir, { withFileTypes: true }).flatMap(e =>
+        e.isDirectory() ? sourceFiles(path.join(dir, e.name)) : e.name.endsWith(".ts") ? [path.join(dir, e.name)] : []);
+}
+
+test("nothing unity-map.md calls missing is defined in src/ (as a class, function or member)", () => {
+    const names = claimedMissing(read("unity-map.md"));
+    assert.ok(names.size >= 15, `parsed only ${names.size} missing names`);
+    const source = sourceFiles(path.join(root, "src", "engine")).map(f => readFileSync(f, "utf8")).join("\n");
+    for (const name of names) {
+        const variants = [name, name[0].toLowerCase() + name.slice(1)];
+        for (const v of variants) {
+            const definition = new RegExp(`(class|enum|interface|function|export const|static|public|protected|readonly|async)\\s+${v}\\b|^\\s+${v}\\s*[(:]`, "m");
+            assert.doesNotMatch(source, definition, `unity-map.md says ${name} is missing but src/ defines ${v}`);
+        }
+    }
 });
