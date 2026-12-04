@@ -2,7 +2,7 @@
 
 import * as THREE from "three";
 import { _executionOrderPasses } from "./reflection/Decorators.ts";
-import { _beginUpdateWalk, _movedInWalk, _recordMovesFor } from "./_UpdateWalk.ts";
+import { _beginUpdateWalk, _hasPendingStarts, _movedInWalk, _recordMovesFor } from "./_UpdateWalk.ts";
 import type { GameObject } from "./GameObject.ts";
 import type { Component } from "./Component.ts";
 
@@ -434,7 +434,7 @@ export class Scene {
      * of the walk (see {@link _walk}).
      */
     public _update(): void {
-        this._runPass(PASS_START);
+        if (_hasPendingStarts()) this._runPass(PASS_START);
         this._runPass(PASS_UPDATE);
     }
 

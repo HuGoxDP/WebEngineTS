@@ -6,6 +6,7 @@ import { Coroutine, CoroutineRunner, YieldInstruction } from "./Coroutine.ts";
 import type { GameObject } from "./GameObject.ts";
 import { _isEditMode } from "./_PlayMode.ts";
 import { _executesInEditMode } from "./reflection/Decorators.ts";
+import { _addPendingStarts } from "./_UpdateWalk.ts";
 
 /**
  * Base class for all user scripts.
@@ -151,6 +152,7 @@ export class ScriptableBehaviour extends Behaviour {
         // `new.target`, not the constructor: the opt-in belongs to the class
         // actually being constructed, which is what the decorator marked.
         this._runsInEditMode = _executesInEditMode(new.target);
+        _addPendingStarts(1);
     }
 
     // ==================== COROUTINE API ====================
@@ -390,6 +392,7 @@ export class ScriptableBehaviour extends Behaviour {
      * still happens; only the user callback is skipped.
      */
     protected override _invokeOnDestroy(): void {
+        this._markStarted();
         if (!this._awakeCalled) {
             this._coroutineRunner?.stopAllCoroutines();
             return;
@@ -493,6 +496,12 @@ export class ScriptableBehaviour extends Behaviour {
         }
     }
 
+    private _markStarted(): void {
+        if (this._started) return;
+        this._started = true;
+        _addPendingStarts(-1);
+    }
+
     private _runStart(): void {
         if (!this.enabled || this._started) return;
 
@@ -503,7 +512,7 @@ export class ScriptableBehaviour extends Behaviour {
             CoroutineRunner._deferDepth--;
         }
 
-        this._started = true;
+        this._markStarted();
     }
 
     private _runUpdate(): void {
@@ -512,7 +521,7 @@ export class ScriptableBehaviour extends Behaviour {
             try {
                 if (!this._started) {
                     this.start();
-                    this._started = true;
+                    this._markStarted();
                 }
 
                 this.update();
