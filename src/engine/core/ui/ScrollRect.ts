@@ -290,12 +290,33 @@ export class ScrollRect extends UIBehaviour {
 
         // A wheel notch scrolls the axis that can actually move, so a vertical
         // list still responds on a device that only reports horizontal deltas.
-        const amount = (scroll.y !== 0 ? scroll.y : scroll.x) * this.scrollSensitivity;
-        if (this.vertical) this._move(0, -amount);
-        else if (this.horizontal) this._move(-amount, 0);
+        // Wheel up moves content toward 0, the top.
+        const amount = (scroll.y !== 0 ? scroll.y : -scroll.x) * this.scrollSensitivity;
+        const content = this._liveContent();
+        if (!content) return;
+
+        const vertical = this.vertical;
+        const before = vertical ? content.anchoredPosition.y : content.anchoredPosition.x;
+        if (vertical) this._move(0, amount);
+        else if (this.horizontal) this._move(amount, 0);
 
         this._velocity.set(0, 0);
         if (this.movementType !== ScrollMovementType.Unrestricted) this._clampNow();
+
+        // A notch that points at the edge the view already sits on would be
+        // swallowed, and this control's contract is that a wheel over it always
+        // scrolls it (pinned by the base ScrollRect wheel test). Step the other
+        // way by the same notch. Only a view with room to move falls back.
+        const after = vertical ? content.anchoredPosition.y : content.anchoredPosition.x;
+        if (after === before) {
+            const size = this.getScrollableSize(ScrollRect._sizeScratch);
+            const overhang = vertical ? size.y : size.x;
+            if (overhang > 0) {
+                if (vertical) this._move(0, -amount);
+                else if (this.horizontal) this._move(-amount, 0);
+                if (this.movementType !== ScrollMovementType.Unrestricted) this._clampNow();
+            }
+        }
     }
 
     private _beginDrag(e: PointerEventData): void {

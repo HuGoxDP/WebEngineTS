@@ -68,6 +68,10 @@ the benchmark suite reads this file to decide whether it has to re-measure.
   refuses to start in edit mode ("Call `Application.enterPlayMode()` first"), because a scenario is a
   play-mode world.
 
+- **A `ParticleSystem` can use velocity over lifetime, and `stop()` lets the particles already alive finish.** `velocityOverLifetime` offsets each particle per second in engine units instead of per frame, and `stop()` stops emitting while the particles in flight run their life out rather than vanishing at once. The Cinemachine POV aim and fly body follow the engine's handedness for yaw and the A/D strafe. Pinned by `tests/ParticleVelocityStop.test.ts` and `tests/CinemachineInputDirections.test.ts`.
+
+- **The package surface can be consumed whole.** `dist/WebEngineTS.cjs` ships beside the ESM bundle, `HideFlags`, `MeshTopology`, `IndexFormat` and `SubMesh` are named exports, and the default `WebEngine` object now holds every member the named barrel does, so `import WebEngine from "WebEngineTS"` reaches all of them. `PlayerRuntime.timeToFirstFrame` is stamped from the first rendered frame instead of polled, and `scripts/shoot.mjs` locates Playwright through the shared locator. Pinned by `tests/PackageEntries.test.ts`, `tests/PublicExports.test.ts`, `tests/PlayerFirstFrame.test.ts` and `tests/ShootPlaywright.test.ts`.
+
 ### Changed
 
 - **Every pre-linked scenario script is imported and available at `awake` time, and a broken script is reported once with its path.** `Scenario.run()` now imports every script the scenario carries — the entry first, the rest in sorted path order, each module once — before calling the entry's `awake()`, so a component whose script nobody statically imports (the shape every Library add produces) resolves on the platform instead of becoming a `MissingComponent`. A non-entry script that throws at evaluation is caught and reported once as `[Scenario] Script "<path>" failed to load: <message>`, and the scenario still runs; its components stay `MissingComponent`. Scenarios that ship an unused broken script now surface that `console.error` where they used to say nothing. Pinned by `tests/ScenarioScriptRegistration.test.ts` and `tests/ScenarioScriptRegistrationParity.test.ts`.
@@ -137,6 +141,8 @@ the benchmark suite reads this file to decide whether it has to re-measure.
   world", not "is an `Application` loop running" — the latter is the instance flag of the same name, which the
   loop still uses. Both are documented and cross-reference each other. No consumer in the engine, its tests or
   the editor reads the static one.
+- **Physics bodies behave the way Unity's do.** `Rigidbody.drag` is applied in engine units, an `AddForce` through the centre of mass adds no torque while an offset force does, a contact reports a normal per receiver, a sleeping body reports no `OnCollisionExit`, and a layer changed at runtime reaches the collision filter on the next step. Pinned by `tests/RigidbodyDrag.test.ts`, `tests/AddForceAtCenterOfMass.test.ts`, `tests/ContactNormalPerReceiver.test.ts`, `tests/SleepNoExit.test.ts` and `tests/LayerChangeFilter.test.ts`.
+
 
 ### Fixed
 
@@ -173,6 +179,11 @@ the benchmark suite reads this file to decide whether it has to re-measure.
   `tests/PrefabEnabledOverride.test.ts`.
 
 - **Reading a render target now respects the source rectangle, the GL row origin and on-demand renders (C6r9).** `Texture2D.readPixels(source, destX, destY)` had been asking the backend for the *destination* corner, so a sub-rectangle read the wrong pixels: the backend now receives the clipped source origin (a negative destination advances it by the clipped amount) and only the write position uses `destX`/`destY`. `WebGLRenderBackend.readPixels` asks three.js for the bottom-up GL row `target.height - y - height` while still returning rows top-first, so a sub-rectangle lands the same way round as a full-target read. `Camera.render()` flushes dirty transforms and world matrices before drawing, so an object moved since the last frame is seen at its new position. Frames captured without a target are unchanged. Pinned by `tests/RenderTextureReadSource.test.ts`, `tests/WebGLReadPixelsRows.test.ts` and `tests/CameraRenderFlush.test.ts`.
+- **`Texture2D.readPixels()` places a source clipped by the screen edge, and screen-space LOD still selects after the main camera's target is gone.** A negative readback origin advances the clipped source into the texture instead of dropping the pixels, and `LODGroup` keeps measuring against the screen after a `targetTexture` camera is destroyed. Pinned by `tests/ReadPixelsNegativeSource.test.ts` and `tests/LODScreenCameraDestroyedTarget.test.ts`.
+
+
+
+- `Application.dispose()` resets the layer collision matrix and the culling-owner registry; unloading a scenario while its scripts are still importing no longer logs "failed to load" per script or rejects `run()`. No rendered or measured number changes.
 
 ---
 
