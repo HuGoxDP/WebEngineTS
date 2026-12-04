@@ -29,7 +29,6 @@ import { ContentSizeFitter } from "./ui/ContentSizeFitter.ts";
 import { AspectRatioFitter } from "./ui/AspectRatioFitter.ts";
 import { UITween } from "./ui/UITween.ts";
 import { ScrollRect } from "./ui/ScrollRect.ts";
-import { Dropdown } from "./ui/Dropdown.ts";
 import { Selectable } from "./ui/Selectable.ts";
 import { ParticleSystem } from "./particles/ParticleSystem.ts";
 import { LODGroup } from "./components/LODGroup.ts";
@@ -107,6 +106,17 @@ export class Application {
 
     /** Singleton instance. */
     private static _instance: Application | null = null;
+
+    /**
+     * @internal
+     * Per-frame passes that controls register at module load, run right after
+     * the scroll views. They are registered rather than imported: this module
+     * is reachable from {@link Canvas}, which {@link Selectable} imports
+     * through the {@link EventSystem}. Importing a `Selectable` subclass here
+     * would evaluate it while `Selectable` is still in flight, and its
+     * `extends` clause would read an undefined binding.
+     */
+    public static readonly _uiFramePasses: Array<() => void> = [];
 
     /** Returns the current Application instance, or `null`. */
     public static get current(): Application | null {
@@ -1007,7 +1017,11 @@ export class Application {
             // Scroll views move content once its size is settled, so inertia and
             // spring-back cannot fight a layout pass that has not run yet.
             ScrollRect._updateAll();
-            Dropdown._updateAll();
+            // Controls with a per-frame pass of their own (an open dropdown
+            // reacting to the wheel) register into this list at load time.
+            for (let i = 0; i < Application._uiFramePasses.length; i++) {
+                Application._uiFramePasses[i]();
+            }
 
             // Where each canvas sits on the render surface — for a world-space one,
             // this frame's projection. Ahead of the event pass so a click hit-tests

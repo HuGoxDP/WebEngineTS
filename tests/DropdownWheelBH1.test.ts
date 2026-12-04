@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { Canvas } from "../src/engine/core/ui/Canvas";
 import { Dropdown } from "../src/engine/core/ui/Dropdown";
+import { Application } from "../src/engine/core/Application";
 import { EventSystem } from "../src/engine/core/ui/EventSystem";
 import { Selectable } from "../src/engine/core/ui/Selectable";
 import { Input } from "../src/engine/core/Input";
@@ -176,5 +177,21 @@ describe("Dropdown wheel (BH1)", () => {
 
         expect((first as unknown as ScrollState)._scroll).toBe(2);
         expect((second as unknown as ScrollState)._scroll).toBe(0);
+    });
+
+    test("Application's per-frame pass drives the wheel, not a direct call", () => {
+        // The regression this guards: Application used to import Dropdown, which
+        // closed an import cycle through Canvas and left `Selectable` undefined.
+        // It now runs the passes controls register at load time.
+        const { dd } = makeDropdown(ten());
+        dd.open();
+        vi.spyOn(Input, "mouseScrollDelta", "get").mockReturnValue(new Vector2(0, -1));
+
+        // Exactly what Application._loop does right after the scroll views.
+        for (let i = 0; i < Application._uiFramePasses.length; i++) {
+            Application._uiFramePasses[i]();
+        }
+        expect((dd as unknown as ScrollState)._scroll).toBe(1);
+        expect(dd.isOpen).toBe(true);
     });
 });
