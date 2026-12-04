@@ -5,9 +5,9 @@ import { Rect } from "../src/engine/core/math/Rect";
 import { RectTransform } from "../src/engine/core/ui/RectTransform";
 import { LayoutElement } from "../src/engine/core/ui/LayoutElement";
 import {
+    HorizontalLayoutGroup,
     LayoutGroup,
     LinearLayoutGroup,
-    HorizontalLayoutGroup,
     VerticalLayoutGroup,
 } from "../src/engine/core/ui/LayoutGroup";
 
@@ -17,6 +17,13 @@ function child(name: string, parent: GameObject): GameObject {
     go.transform.parent = parent.transform;
     return go;
 }
+
+/**
+ * Either concrete layout group. Both extend {@link LinearLayoutGroup}, which
+ * is what `addComponent` is asked for; a union of the two subclasses does not
+ * typecheck because their return types are unrelated to each other.
+ */
+type LayoutGroupClass = new (gameObject: GameObject) => LinearLayoutGroup;
 
 describe("LayoutGroup at any pivot (BH1)", () => {
     beforeEach(() => {
@@ -34,7 +41,7 @@ describe("LayoutGroup at any pivot (BH1)", () => {
      * with padding 10 and three 100x40 children.
      */
     function setup(
-        Group: new (go: GameObject) => LinearLayoutGroup,
+        Group: LayoutGroupClass,
         pivotX: number,
         pivotY: number,
     ) {

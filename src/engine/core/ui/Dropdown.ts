@@ -1,4 +1,5 @@
 import { Selectable, SelectableState } from "./Selectable";
+import { Application } from "../Application";
 import { Color } from "../math/Color";
 import { Mathf } from "../math/Mathf";
 import { UIEvent } from "./UIEvent";
@@ -474,3 +475,9 @@ export class Dropdown extends Selectable {
         return this._open && this.state !== SelectableState.Disabled;
     }
 }
+
+// Registered at load, not imported by Application: Application sits under
+// Canvas, which Selectable reaches through EventSystem, so an
+// `Application -> Dropdown` import would evaluate this class while Selectable
+// is still in flight. The pass runs once per frame after the scroll views.
+Application._uiFramePasses.push(() => Dropdown._updateAll());
