@@ -203,8 +203,9 @@ export abstract class LayoutGroup extends Behaviour {
         rt.pivot.set(0, 0);
         rt.sizeDelta.set(width, height);
 
-        // The parent's local rect starts at -pivot * size, so a child offset is
-        // measured from there rather than from zero.
+        // A child anchored at (0,0) with a (0,0) pivot is offset from the
+        // parent's pivot, which is where the parent's local rect starts — so
+        // the offset the caller passes is measured from that same origin.
         rt.anchoredPosition.set(x, y);
     }
 }
@@ -317,8 +318,8 @@ export abstract class LinearLayoutGroup extends LayoutGroup {
         const vertical = this.isVertical;
         const rect = this.rectTransform._resolvedLocalRect;
 
-        const innerX = rect.x + this.padding.left;
-        const innerY = rect.y + this.padding.top;
+        const innerX = this.padding.left;
+        const innerY = this.padding.top;
         const innerW = Math.max(0, rect.width - this.padding.left - this.padding.right);
         const innerH = Math.max(0, rect.height - this.padding.top - this.padding.bottom);
 

@@ -12,7 +12,7 @@ import { HASH_SEED, hashBool, hashNumber, snapshotInto } from "./UIUtils";
 import { Serializable, SerializedField } from "../reflection/Decorators";
 import { FieldType } from "../reflection/Types";
 import type { GameObject } from "../GameObject";
-import type { Transform } from "../Transform";
+import { Transform } from "../Transform";
 
 /**
  * Render mode for the Canvas.
@@ -273,6 +273,7 @@ export class Canvas extends Behaviour {
     private _effectivePixelRatio: number = 1;
 
     private _sortDirty: boolean = false;
+    private _seenHierarchy: number = -1;
     private _dirty: boolean = true;
     private _surfaceDirty: boolean = true;
     private _lastSurfaceCheckMs: number = 0;
@@ -931,6 +932,14 @@ export class Canvas extends Behaviour {
         // Re-parenting is resolved before sorting, so an element that moved this
         // frame is drawn in its new hierarchy position on this frame.
         this._revalidateParents();
+
+        // A sibling move (setAsLastSibling, setSiblingIndex) is invisible to the
+        // per-element caches: the hierarchy version catches it and re-sorts.
+        if (Transform._hierarchyVersion !== this._seenHierarchy) {
+            this._seenHierarchy = Transform._hierarchyVersion;
+            this._sortDirty = true;
+            this._dirty = true;
+        }
 
         if (this._sortDirty) {
             this._assignHierarchyOrder();

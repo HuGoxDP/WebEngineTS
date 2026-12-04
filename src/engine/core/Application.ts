@@ -17,6 +17,8 @@ import { BuildInfo } from "./BuildInfo.ts";
 import type { IEngineBuildInfo } from "./BuildInfo.ts";
 import { Transform } from "./Transform.ts";
 import { Physics } from "../physics/Physics.ts";
+import { LayerCollisionMatrix } from "../physics/LayerCollisionMatrix.ts";
+import { LayerCulling } from "./rendering/LayerCulling.ts";
 import { Animation } from "./animation/Animation.ts";
 import { Animator } from "./animation/Animator.ts";
 import { AudioListener } from "./audio/AudioListener.ts";
@@ -106,6 +108,17 @@ export class Application {
 
     /** Singleton instance. */
     private static _instance: Application | null = null;
+
+    /**
+     * @internal
+     * Per-frame passes that controls register at module load, run right after
+     * the scroll views. They are registered rather than imported: this module
+     * is reachable from {@link Canvas}, which {@link Selectable} imports
+     * through the {@link EventSystem}. Importing a `Selectable` subclass here
+     * would evaluate it while `Selectable` is still in flight, and its
+     * `extends` clause would read an undefined binding.
+     */
+    public static readonly _uiFramePasses: Array<() => void> = [];
 
     /** Returns the current Application instance, or `null`. */
     public static get current(): Application | null {
@@ -764,6 +777,13 @@ export class Application {
         // with the defaults. It runs after the scenario unload (components
         // unregister from physics in `onDisable`) and after the loop stopped,
         // and nothing below reads physics state.
+        // The layer collision matrix and the culling-owner registry are static
+        // state too: a scenario's `ignoreLayerCollision` or a renderer that
+        // skipped `onDestroy` would otherwise leak into the next realm. The
+        // matrix reset runs before `Physics._reset` so it walks live
+        // colliders through the change handler while the world still exists.
+        LayerCollisionMatrix.reset();
+        LayerCulling._reset();
         Physics._reset();
 
         // Queued texture releases belong to the loop that would have run them.
@@ -1007,6 +1027,11 @@ export class Application {
             // Scroll views move content once its size is settled, so inertia and
             // spring-back cannot fight a layout pass that has not run yet.
             ScrollRect._updateAll();
+            // Controls with a per-frame pass of their own (an open dropdown
+            // reacting to the wheel) register into this list at load time.
+            for (let i = 0; i < Application._uiFramePasses.length; i++) {
+                Application._uiFramePasses[i]();
+            }
 
             // Where each canvas sits on the render surface — for a world-space one,
             // this frame's projection. Ahead of the event pass so a click hit-tests
@@ -1106,11 +1131,9 @@ export class Application {
         // 1. Targets first, ascending depth: a target may be sampled by what the
         // screen camera draws next, so it has to hold this frame's image by then.
         // Each target camera drew its own LOD selection and restored it.
-        let drewTarget = false;
         for (const cam of Camera.allCameras) {
             if (cam.targetTexture !== null) {
                 this._renderOne(cam);
-                drewTarget = true;
             }
         }
 
@@ -1122,9 +1145,11 @@ export class Application {
             // the screen draw would show main's level and leave it behind. When
             // the screen camera is another camera, select for it and leave it:
             // its draw and the state after the frame are then its own (D2a).
-            // With no target anywhere this is not reached, and the frame's
-            // selection — already main's — stands.
-            if (drewTarget && screenCamera !== Camera.main) LODGroup._selectFor(screenCamera);
+            // This also covers a screen camera left over after `Camera.main`'s
+            // target was destroyed: the target pass found nothing to draw, but
+            // the frame's selection is still main's. With no target anywhere the
+            // screen camera is main and the frame's selection already stands.
+            if (screenCamera !== Camera.main) LODGroup._selectFor(screenCamera);
             this._backend.renderScene(scene, screenCamera);
         } else {
             // No camera for the surface - render dark blue so the user knows the engine is alive

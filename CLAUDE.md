@@ -118,7 +118,7 @@ npm run clean          # rm -rf dist
 
 - Entry point: `src/engine/index.ts`
 - Build config: `rollup.config.mjs` + `tsconfig.build.json`
-- Output: `dist/WebEngineTS.esm.js`, `dist/WebEngineTS.cjs.js`, `dist/WebEngineTS.standalone.js` (Three.js bundled, minified with class/function names kept), `dist/WebEngineTS.d.ts`
+- Output: `dist/WebEngineTS.esm.js`, `dist/WebEngineTS.cjs`, `dist/WebEngineTS.standalone.js` (Three.js bundled, minified with class/function names kept), `dist/WebEngineTS.d.ts`
 - **The sandboxed player ships in the tarball too** (`files: ["dist"]`): `dist/player/player.html`, `dist/player/player.js`
   and `dist/player/player.nginx.conf` (the headers it must be served with), plus `dist/player-host.js` / `.d.ts`,
   the engine-free host client behind the `WebEngineTS/player-host` export (`PlayerHost`, protocol v1). Sources:
