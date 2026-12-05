@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -194,5 +195,15 @@ test("nothing unity-map.md calls missing is defined in src/ (as a class, functio
             const definition = new RegExp(`(class|enum|interface|function|export const|static|public|protected|readonly|async)\\s+${v}\\b|^\\s+${v}\\s*[(:]`, "m");
             assert.doesNotMatch(source, definition, `unity-map.md says ${name} is missing but src/ defines ${v}`);
         }
+    }
+});
+
+test("prepack keeps `npm pack --json` stdout pure JSON and the tarball lists docs/ai", () => {
+    const run = spawnSync("npm pack --dry-run --json", { cwd: root, encoding: "utf8", shell: true, maxBuffer: 64 * 1024 * 1024 });
+    assert.equal(run.status, 0, run.stderr);
+    const [pack] = JSON.parse(run.stdout);
+    const files = pack.files.map(f => f.path);
+    for (const file of ["docs/ai/api.json", "docs/ai/llms.txt", "docs/ai/llms-full.txt", "docs/ai/unity-map.md", "docs/ai/scenario-guide.md"]) {
+        assert.ok(files.includes(file), `${file} missing from the tarball`);
     }
 });

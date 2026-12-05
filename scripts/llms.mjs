@@ -57,6 +57,7 @@ export function generate() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const { total, undocumentedExports, undocumentedMembers } = generate();
-    console.log(`docs:ai wrote docs/ai/{api.json,llms.txt,llms-full.txt}: ${total} exports, ` +
+    // stderr: prepack runs this inside `npm pack --json`, whose stdout must stay pure JSON.
+    console.error(`docs:ai wrote docs/ai/{api.json,llms.txt,llms-full.txt}: ${total} exports, ` +
         `${undocumentedExports} undocumented exports, ${undocumentedMembers} undocumented members`);
 }
