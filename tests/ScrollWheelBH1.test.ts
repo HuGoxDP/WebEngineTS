@@ -105,17 +105,14 @@ describe("ScrollRect wheel direction (BH1)", () => {
         expect(crt.anchoredPosition.y).toBeLessThan(-100);
     });
 
-    test("a wheel-up notch at the very top still scrolls one notch down", () => {
-        // The control's contract: a wheel over it always scrolls it, so a notch
-        // the top edge would swallow steps the other way (pinned by the base
-        // ScrollRect wheel test in tests/UI.test.ts).
+    test("a wheel-up notch at the very top does nothing (Unity)", () => {
         const { crt } = makeScroll();
         crt.anchoredPosition.set(0, 0);
         vi.spyOn(Input, "mouseScrollDelta", "get").mockReturnValue(new Vector2(0, 1));
         vi.spyOn(EventSystem, "getPointerPosition").mockImplementation(out => out.set(100, 50));
 
         ScrollRect._updateAll();
-        expect(crt.anchoredPosition.y).toBeCloseTo(-30);
+        expect(crt.anchoredPosition.y).toBeCloseTo(0);
     });
 
     test("wheel is ignored when the pointer is outside the view", () => {
