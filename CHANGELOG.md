@@ -16,7 +16,9 @@ the benchmark suite reads this file to decide whether it has to re-measure.
 
 ## [Unreleased]
 
----
+### Added
+
+- **Runtime bridge: find, address and inspect (additive, `version` stays 1).** `query({ name, match, with, without, active, limit })` finds objects; tree nodes and `get` carry `ref` (`n<instance id>`, stable when siblings are destroyed) and `get` accepts a path or a ref and now also returns `parent`, `activeInHierarchy` and the world `position`/`rotation`/`scale`; `scenario()` returns the running scenario class and its public fields (depth 2, cycles cut, size capped); `features` lists these.
 
 ### Fixed
 
