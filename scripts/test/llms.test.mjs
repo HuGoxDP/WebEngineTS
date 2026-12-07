@@ -223,3 +223,14 @@ test("DW-6.2: a stale known-issue symbol is reported, not dropped", () => {
     const issues = [{ symbol: "Input.getAxis" }, { symbol: "Input.gone" }, { symbol: "Ghost" }, { symbol: "Input.getAxis.x" }];
     assert.deepEqual(staleKnownIssues(api, issues), ["Input.gone", "Ghost", "Input.getAxis.x"]);
 });
+
+test("DW-6.2: the guide embeds Controls.ts verbatim and covers the Slider/Toggle, plane, setActive and driving follow-ups", () => {
+    const lf = text => text.replace(/\r\n/g, "\n");
+    const guide = lf(read("scenario-guide.md"));
+    assert.ok(guide.includes(lf(read("example-scenario/scripts/Controls.ts")).trimEnd()), "Controls.ts drifted from scenario-guide.md");
+    assert.equal((read("example-scenario/scripts/Controls.ts").match(/extends ScenarioBehaviour/g) ?? []).length, 0);
+    for (const phrase of ["is 1 x 1 (width, height)", "setActive(false)", "activeInHierarchy", "setValueWithoutNotify", "setIsOnWithoutNotify", "--caps control", "scenario_test", "mutate"]) {
+        assert.ok(guide.includes(phrase), "scenario-guide.md lacks " + phrase);
+    }
+    assert.ok(!/cannot inject/i.test(guide), "the stale 'cannot inject input' line is back");
+});
