@@ -20,7 +20,7 @@ the benchmark suite reads this file to decide whether it has to re-measure.
 
 - **Runtime bridge: find, address and inspect (additive, `version` stays 1).** `query({ name, match, with, without, active, limit })` finds objects; tree nodes and `get` carry `ref` (`n<instance id>`, stable when siblings are destroyed) and `get` accepts a path or a ref and now also returns `parent`, `activeInHierarchy` and the world `position`/`rotation`/`scale`; `scenario()` returns the running scenario class and its own fields (depth 2, cycles cut, size capped); `features` lists these.
 
-- **AI docs: `docs/ai/known-issues.json` and a fuller scenario guide.** The JSON lists open engine gaps by API symbol (`{ version: 1, issues: [{ symbol, gap, summary, workaround }] }`) and ships with `docs/ai/`; a test fails if a symbol is missing from `api.json`. `scenario-guide.md` and `example-scenario/` gain an FPS label on a Canvas, `setParent`, a lighting note and the `Resources.load(Type, path)` order.
+- **AI docs: `docs/ai/known-issues.json` and a fuller scenario guide.** The JSON lists open engine gaps by API symbol (`{ version: 1, issues: [{ symbol, gap, summary, workaround }] }`) and ships with `docs/ai/`; a test fails if a symbol is missing from `api.json`. `scenario-guide.md` and `example-scenario/` gain an FPS label on a Canvas, `setParent`, a lighting note and the `Resources.load(Type, path)` order; it also points to the WebEngineTS-Agent tools (`scenario_build`, `scenario_run`, `inspect`) for building and checking a scenario, and notes how to read UI text at runtime.
 
 ### Fixed
 
