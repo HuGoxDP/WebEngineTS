@@ -140,6 +140,8 @@ label.verticalAlignment = VerticalAlignment.Middle; // vertical: Top | Middle | 
 if (Input.getKeyDown(KeyCode.Space)) this.grow();   // true on the frame the key went down
 ```
 
+- `KeyCode` members are DOM `KeyboardEvent.code` names: letters are `KeyCode.KeyN` (not `KeyCode.N`), digits
+  `KeyCode.Digit1`, plus `KeyCode.Space`, `KeyCode.Enter`, `KeyCode.ArrowLeft`.
 - A `Button` needs no `UIImage` or child `UIText`. Its `normalColor` (default dark grey) is drawn over a
   `UIImage` added before it on the same object, so that tint is hidden, and `transition` defaults to `SelectableTransition.None`, so `targetGraphic`
   does nothing. To build a button from a `UIImage` plus a child `UIText` instead, set
@@ -249,17 +251,27 @@ A scenario can carry tests that a host runs against the live scene. Put them in 
 the runtime bridge, so a student's run never sees them.
 
 ```ts
-import { ScenarioTest } from "WebEngineTS";
+import { ScenarioTest, UIText } from "WebEngineTS";
 
 ScenarioTest.define("start button spawns an enemy", async t => {
     await t.frames(5);                       // whole frames, deterministic (the loop is held paused)
     await t.click("UI/StartButton");         // path or n<id> ref; a refused click fails the test
     await t.press("Space");                  // KeyCode value; held one frame, released one frame
+    t.expect(t.find("HUD/Label").getComponent(UIText)!.text).toBe("Score: 10");   // read a component
     t.expect(t.find("Enemy").activeSelf).toBeTruthy();
     t.expect(t.find("Player").transform.position.y).toBeCloseTo(1, 2);
     t.expect(score).toBe(10);
 });
 ```
+
+What `t` offers:
+
+- `await t.frames(n: number)`: runs `n` whole frames.
+- `await t.press(key: string, hold = 1)`: a `KeyCode` value such as `"Space"` or `"KeyN"`, held `hold` frames.
+- `await t.click(path: string)`: clicks the UI element at a hierarchy path or `n<id>` ref.
+- `t.find(path: string): GameObject`: a hierarchy path like `"HUD/Label"`; fails the test when nothing is there.
+  Read a component from the result with `getComponent(UIText)!.text`.
+- `t.expect(actual: unknown)`: an expectation, below.
 
 `t.expect(v)` has `toBe` (Object.is), `toBeCloseTo(n, digits = 2)` and `toBeTruthy`. A test ends as `pass`,
 `fail` (an expectation missed: message, expected, actual, stack), `error` (the body threw) or `timeout`
