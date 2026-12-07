@@ -80,6 +80,10 @@ the benchmark suite reads this file to decide whether it has to re-measure.
   refuses to start in edit mode ("Call `Application.enterPlayMode()` first"), because a scenario is a
   play-mode world.
 
+- **A `ParticleSystem` can use velocity over lifetime, and `stop()` lets the particles already alive finish.** `velocityOverLifetime` offsets each particle per second in engine units instead of per frame, and `stop()` stops emitting while the particles in flight run their life out rather than vanishing at once. The Cinemachine POV aim and fly body follow the engine's handedness for yaw and the A/D strafe. Pinned by `tests/ParticleVelocityStop.test.ts` and `tests/CinemachineInputDirections.test.ts`.
+
+- **The package surface can be consumed whole.** `dist/WebEngineTS.cjs` ships beside the ESM bundle, `HideFlags`, `MeshTopology`, `IndexFormat` and `SubMesh` are named exports, and the default `WebEngine` object now holds every member the named barrel does, so `import WebEngine from "WebEngineTS"` reaches all of them. `PlayerRuntime.timeToFirstFrame` is stamped from the first rendered frame instead of polled, and `scripts/shoot.mjs` locates Playwright through the shared locator. Pinned by `tests/PackageEntries.test.ts`, `tests/PublicExports.test.ts`, `tests/PlayerFirstFrame.test.ts` and `tests/ShootPlaywright.test.ts`.
+
 ### Changed
 
 - **Every pre-linked scenario script is imported and available at `awake` time, and a broken script is reported once with its path.** `Scenario.run()` now imports every script the scenario carries — the entry first, the rest in sorted path order, each module once — before calling the entry's `awake()`, so a component whose script nobody statically imports (the shape every Library add produces) resolves on the platform instead of becoming a `MissingComponent`. A non-entry script that throws at evaluation is caught and reported once as `[Scenario] Script "<path>" failed to load: <message>`, and the scenario still runs; its components stay `MissingComponent`. Scenarios that ship an unused broken script now surface that `console.error` where they used to say nothing. Pinned by `tests/ScenarioScriptRegistration.test.ts` and `tests/ScenarioScriptRegistrationParity.test.ts`.
@@ -149,6 +153,16 @@ the benchmark suite reads this file to decide whether it has to re-measure.
   world", not "is an `Application` loop running" — the latter is the instance flag of the same name, which the
   loop still uses. Both are documented and cross-reference each other. No consumer in the engine, its tests or
   the editor reads the static one.
+- **Gamepad sticks read up as positive y, as in Unity and the keyboard `Vertical` axis.** `leftStick`/`rightStick` negate the browser's `axes[1]`/`axes[3]`; a centred stick with deadzone 0 reads (0, 0), not NaN. UI gamepad navigation is unchanged on screen. Input state (held keys, buttons, cursor lock) is reset on dispose, a button released outside the canvas ends its hold, and a 3-line wheel notch counts as one notch. Pinned by `tests/GamepadStickBH1.test.ts`, `tests/InputLifecycleBH1.test.ts`, `tests/TouchWheelBH1.test.ts`.
+
+- **Physics bodies behave the way Unity's do.** `Rigidbody.drag` and `angularDrag` are Unity drag (cannon damping `1 − e^(−drag)`, so drag above 1 no longer gives NaN), defaults are `drag 0` and `angularDrag 0.05` (cannon's 0.01 before), so free motion changes slightly, an `AddForce` through the centre of mass adds no torque while an offset force does, a contact reports a normal per receiver, a sleeping body reports no `OnCollisionExit`, and a layer changed at runtime reaches the collision filter on the next step. Pinned by `tests/RigidbodyDrag.test.ts`, `tests/AddForceAtCenterOfMass.test.ts`, `tests/ContactNormalPerReceiver.test.ts`, `tests/SleepNoExit.test.ts` and `tests/LayerChangeFilter.test.ts`.
+
+
+- **MS-3 BH1-E1a: `Time.timeScale` now scales the fixed step, and the loop is driven by `fixedDeltaTime` / `maximumDeltaTime`.** A scale of 0 pauses `fixedUpdate` and physics instead of only slowing the clock, and the two time properties decide the step count and the catch-up cap. Simulated numbers change only for content that sets `timeScale` ≠ 1 or those two properties.
+
+- **MS-3 BH1-E5a: a cloned material keeps its concrete class, and `alphaTest` follows `renderMode`.** Cloning a Standard or Unlit material no longer degrades it to the base class, `alphaTest` is enabled for Cutout only, and a multi-sub-mesh mesh registers its geometry groups — rendered output of multi-material meshes changes.
+
+- **MS-3 BH1-E5b: colours are read as sRGB and `RenderSettings.ambientColor` is applied.** A camera background colour converts to linear exactly as a material colour does (a given colour renders darker — 0.5 shows as 0.5, not 0.735), the cubemap factories tag their textures sRGB, and the default grey 0.2 ambient now lights every scene, so rendered output changes and the benchmark must be re-measured. A null `RenderSettings.skybox` clears the skybox and its reflections, and `PostEffect.enabled` takes effect after the first render.
 
 ### Fixed
 
@@ -187,6 +201,19 @@ the benchmark suite reads this file to decide whether it has to re-measure.
   `tests/PrefabEnabledOverride.test.ts`.
 
 - **Reading a render target now respects the source rectangle, the GL row origin and on-demand renders (C6r9).** `Texture2D.readPixels(source, destX, destY)` had been asking the backend for the *destination* corner, so a sub-rectangle read the wrong pixels: the backend now receives the clipped source origin (a negative destination advances it by the clipped amount) and only the write position uses `destX`/`destY`. `WebGLRenderBackend.readPixels` asks three.js for the bottom-up GL row `target.height - y - height` while still returning rows top-first, so a sub-rectangle lands the same way round as a full-target read. `Camera.render()` flushes dirty transforms and world matrices before drawing, so an object moved since the last frame is seen at its new position. Frames captured without a target are unchanged. Pinned by `tests/RenderTextureReadSource.test.ts`, `tests/WebGLReadPixelsRows.test.ts` and `tests/CameraRenderFlush.test.ts`.
+- **`Texture2D.readPixels()` places a source clipped by the screen edge, and screen-space LOD still selects after the main camera's target is gone.** A negative readback origin advances the clipped source into the texture instead of dropping the pixels, and `LODGroup` keeps measuring against the screen after a `targetTexture` camera is destroyed. Pinned by `tests/ReadPixelsNegativeSource.test.ts` and `tests/LODScreenCameraDestroyedTarget.test.ts`.
+
+
+
+- `Application.dispose()` resets the layer collision matrix and the culling-owner registry; unloading a scenario while its scripts are still importing no longer logs "failed to load" per script or rejects `run()`. No rendered or measured number changes.
+
+- **MS-3 BH1-E1c: `DontDestroyOnLoad(component)` keeps the component's root GameObject.** A root that moves to the new scene, or survives the unload, takes its descendants with it.
+
+- **MS-3 BH1-E2b: degenerate quaternion rotations, `deltaAngle` half turns and `smoothDamp` aliasing are handled.** `lookRotation` falls back instead of producing a NaN rotation when the forward/up pair is degenerate, `deltaAngle` returns the half turn, `smoothDamp` no longer aliases when its output is its input, a world read flushes dirty ancestors first, `setParent` refuses a cycle, and `eulerAngles` normalises to `[0, 360)`.
+
+- **MS-3 BH1-E4: `ScrollRect` wheel direction follows Unity, and the UI ordering and layout edge cases are corrected.** Wheel up moves the view toward the top (content `anchoredPosition.y` toward 0) instead of away from it, an open `Dropdown` scrolls with the wheel, and layout groups on a panel whose pivot is not (0,0), `setAsLastSibling` / `setSiblingIndex` draw and hit order, the Scrollbar handle grab and the `Radial90` counter-clockwise fill now behave as in Unity.
+
+- **MS-3 BH1-E6: a scenario's entry `awake()` may be async, and two serialization defects are fixed.** `start`, `update`, `fixedUpdate` and `lateUpdate` stay quiet until the entry's awaited `awake()` resolves, `Gradient.mode` (`Fixed`) survives save, load and `Instantiate` while an absent or unknown mode reads as `Blend` instead of throwing, and an asset reference in an array slot fills that slot rather than replacing the whole field with a scalar.
 
 ---
 

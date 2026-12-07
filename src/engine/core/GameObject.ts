@@ -63,7 +63,21 @@ export class GameObject extends EngineObject {
      * Equivalent to Unity's `GameObject.layer`.
      * Used for rendering, physics, and raycasting filtering.
      */
-    public layer: number = EngineSettings.Layers.DEFAULT;
+    public get layer(): number { return this._layer; }
+
+    public set layer(value: number) {
+        if (value === this._layer) return;
+        this._layer = value;
+        GameObject._onLayerChanged?.(this);
+    }
+
+    /**
+     * @internal
+     * Installed by `Collider`, which is where the physics module is already
+     * loaded. Lets a runtime layer change reach the collision filters without
+     * `GameObject` importing physics.
+     */
+    public static _onLayerChanged: ((go: GameObject) => void) | null = null;
 
     /**
      * The tag of this GameObject.
@@ -75,6 +89,9 @@ export class GameObject extends EngineObject {
     public tag: string = "Untagged";
 
     // ==================== PRIVATE FIELDS ====================
+
+    /** Current layer; written through the `layer` accessor. */
+    private _layer: number = EngineSettings.Layers.DEFAULT;
 
     /** Local active state (independent of parent hierarchy). */
     private _activeSelf: boolean = true;
@@ -1111,6 +1128,34 @@ export class GameObject extends EngineObject {
      */
     public _missedWalk(walk: number): boolean {
         return this._mayMissWalk(walk) && this.exists() && this.activeInHierarchy;
+    }
+
+    /**
+     * @internal
+     * Runs the Start pass on this GameObject and its children.
+     * Called by {@link Scene._update} before any Update pass.
+     *
+     * @param order - the execution order this pass runs, or `null` for all.
+     * @param walk - the walk this call belongs to.
+     */
+    public _systemStart(order: number | null = null, walk: number = _beginUpdateWalk()): void {
+        if (!this._activeSelf) return;
+
+        if (this._ranInWalk !== walk) {
+            this._ranInWalk = walk;
+            for (const component of this._components) {
+                if (!(component instanceof ScriptableBehaviour)) continue;
+                if (order !== null && getExecutionOrder(component) !== order) continue;
+                component._systemStart();
+            }
+        }
+
+        const transform = this.transform;
+        const children = transform._lendChildren();
+        for (let i = 0; i < children.length; i++) {
+            const child = children[i];
+            if (GameObject._isLiveChild(transform, child)) child.gameObject._systemStart(order, walk);
+        }
     }
 
     /**

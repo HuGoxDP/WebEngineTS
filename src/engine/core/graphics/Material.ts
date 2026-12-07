@@ -83,6 +83,12 @@ export class Material extends EngineObject implements ITextureReferent {
      */
     constructor(source: Material);
 
+    /**
+     * Creates a material from either a shader or another material.
+     * @param shaderOrSource — a shader, or the material to copy.
+     */
+    constructor(shaderOrSource: Shader | Material);
+
     constructor(shaderOrSource: Shader | Material) {
         super("Material");
 

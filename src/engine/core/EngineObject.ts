@@ -334,10 +334,17 @@ export class EngineObject {
 
     /**
      * @internal
-     * Returns whether this object is marked as DontDestroyOnLoad.
+     * Returns whether this object is marked as DontDestroyOnLoad. A component
+     * reports the mark of the root GameObject it lives on, since that is what
+     * `SceneManager` collects as a survivor; a GameObject reports its own.
      */
     public _isPersistent(): boolean {
-        return EngineObject._persistentObjects.has(this._instanceID);
+        if (!this.exists()) return false;
+        if (EngineObject._persistentObjects.has(this._instanceID)) return true;
+        const owner = EngineObject._rootCandidate(this);
+        return owner !== null
+            && owner._instanceID !== this._instanceID
+            && EngineObject._persistentObjects.has(owner._instanceID);
     }
 
     // ==================== STATIC METHODS ====================
@@ -495,6 +502,7 @@ export class EngineObject {
      *
      * @remarks
      * Typically used for manager objects that should persist across scenes.
+     * A Component keeps its root GameObject, which survives instead.
      *
      * @example
      * EngineObject.DontDestroyOnLoad(audioManager);
@@ -516,7 +524,7 @@ export class EngineObject {
             return;
         }
 
-        EngineObject._persistentObjects.add(obj._instanceID);
+        EngineObject._persistentObjects.add(owner ? owner._instanceID : obj._instanceID);
     }
 
     /**
@@ -529,11 +537,15 @@ export class EngineObject {
      */
     private static _rootCandidate(
         obj: EngineObject,
-    ): { name: string; transform: { parent: { gameObject: { name: string } } | null } } | null {
+    ): { _instanceID: number; name: string; transform: { parent: { gameObject: { name: string } } | null } } | null {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see above
         const any = obj as any;
-        if (any.transform?.parent !== undefined) return any;
+        // A Component exposes `transform` too (it forwards to its GameObject's),
+        // so the GameObject has to be asked for first: otherwise a component on
+        // a root would be mistaken for the root itself, and the mark would be
+        // recorded against the component.
         if (any.gameObject?.transform?.parent !== undefined) return any.gameObject;
+        if (any.transform?.parent !== undefined) return any;
         return null;
     }
 

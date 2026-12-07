@@ -354,6 +354,11 @@ export class UIImage extends UIBehaviour {
             start = UIImage._edgeAngle(this.fillOrigin);
         }
 
+        // A counter-clockwise quarter starts from the wedge's other bounding
+        // edge: the clockwise start is the edge it ends on when reversed, which
+        // would sweep outside the rect from a corner anchor.
+        if (quarter && !this.fillClockwise) start += HALF_TURN * 0.5;
+
         // The diagonal reaches every corner from any point inside the rect, and
         // from a corner anchor too.
         const radius = Math.sqrt(rect.width * rect.width + rect.height * rect.height);

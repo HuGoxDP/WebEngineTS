@@ -446,7 +446,12 @@ export abstract class Renderer extends Behaviour implements LayerCullable {
      */
     protected _getActiveMaterials(): readonly Material[] {
         if (this._materialInstances !== null && this._materialInstances.length > 0) {
-            return this._materialInstances;
+            const inst = this._materialInstances;
+            const shared = this._sharedMaterials;
+            return Array.from(
+                { length: Math.max(inst.length, shared.length) },
+                (_, i) => inst[i] ?? shared[i],
+            ).filter((m): m is Material => m != null);
         }
         return this._sharedMaterials;
     }

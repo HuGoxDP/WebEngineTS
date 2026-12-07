@@ -56,12 +56,30 @@ export class Rigidbody extends Behaviour {
     private _constraints: RigidbodyConstraints = RigidbodyConstraints.None;
     private _material: PhysicMaterial | null = null;
 
+    /** Unity-unit drag, converted to cannon's damping on every write. */
+    private _drag: number = 0;
+    private _angularDrag: number = 0.05;
+
     private static _tmpVec = new CANNON.Vec3();
+    private static _tmpVec2 = new CANNON.Vec3();
+
+    /**
+     * Converts Unity's exponential drag to cannon's per-step damping.
+     * `v · e^(−drag·dt)` matches cannon's `v · (1 − damping)^dt` when
+     * `damping = 1 − e^(−drag)`; the clamp keeps a huge drag from reaching 1,
+     * which cannon raises to a zero base.
+     */
+    private static _damping(value: number): number {
+        if (!Number.isFinite(value)) return 0;
+        return Math.min(1 - Math.exp(-Math.max(0, value)), 0.999999);
+    }
 
     constructor(gameObject: GameObject) {
         super(gameObject);
         this._body = new CANNON.Body({ mass: 1, type: CANNON.Body.DYNAMIC });
         this._body.userData = { rigidbody: this };
+        this._body.linearDamping = Rigidbody._damping(this._drag);
+        this._body.angularDamping = Rigidbody._damping(this._angularDrag);
     }
 
     // ==================== PROPERTIES ====================
@@ -74,15 +92,21 @@ export class Rigidbody extends Behaviour {
         this._body.updateMassProperties();
     }
 
-    /** Drag coefficient applied to linear velocity each step. */
+    /** Drag coefficient applied to linear velocity each step, in Unity units. */
     @SerializedField()
-    public get drag(): number { return this._body.linearDamping; }
-    public set drag(value: number) { this._body.linearDamping = value; }
+    public get drag(): number { return this._drag; }
+    public set drag(value: number) {
+        this._drag = value;
+        this._body.linearDamping = Rigidbody._damping(value);
+    }
 
-    /** Drag coefficient applied to angular velocity each step. */
+    /** Drag coefficient applied to angular velocity each step, in Unity units. */
     @SerializedField()
-    public get angularDrag(): number { return this._body.angularDamping; }
-    public set angularDrag(value: number) { this._body.angularDamping = value; }
+    public get angularDrag(): number { return this._angularDrag; }
+    public set angularDrag(value: number) {
+        this._angularDrag = value;
+        this._body.angularDamping = Rigidbody._damping(value);
+    }
 
     /** If true, the body is not affected by forces but can be moved via Transform. */
     @SerializedField()
@@ -107,6 +131,12 @@ export class Rigidbody extends Behaviour {
         this._useGravity = value;
     }
 
+    /** The world-space centre of mass (Unity's name for the body's position). */
+    public get worldCenterOfMass(): Vector3 {
+        const p = this._body.position;
+        return new Vector3(p.x, p.y, p.z);
+    }
+
     /** The velocity of the rigidbody in world space (units/second). */
     public get velocity(): Vector3 {
         const v = this._body.velocity;
@@ -114,6 +144,7 @@ export class Rigidbody extends Behaviour {
     }
 
     public set velocity(value: Vector3) {
+        this._body.wakeUp();
         this._body.velocity.set(value.x, value.y, value.z);
     }
 
@@ -124,6 +155,7 @@ export class Rigidbody extends Behaviour {
     }
 
     public set angularVelocity(value: Vector3) {
+        this._body.wakeUp();
         this._body.angularVelocity.set(value.x, value.y, value.z);
     }
 
@@ -164,6 +196,7 @@ export class Rigidbody extends Behaviour {
      * @param mode How the force is applied.
      */
     public addForce(force: Vector3, mode: ForceMode = ForceMode.Force): void {
+        this._body.wakeUp();
         Rigidbody._tmpVec.set(force.x, force.y, force.z);
         switch (mode) {
             case ForceMode.Force:
@@ -187,6 +220,7 @@ export class Rigidbody extends Behaviour {
      * @param torque Torque vector in world space.
      */
     public addTorque(torque: Vector3): void {
+        this._body.wakeUp();
         Rigidbody._tmpVec.set(torque.x, torque.y, torque.z);
         this._body.applyTorque(Rigidbody._tmpVec);
     }
@@ -197,9 +231,14 @@ export class Rigidbody extends Behaviour {
      * @param position World-space position where the force is applied.
      */
     public addForceAtPosition(force: Vector3, position: Vector3): void {
-        const f = new CANNON.Vec3(force.x, force.y, force.z);
-        const p = new CANNON.Vec3(position.x, position.y, position.z);
-        this._body.applyForce(f, p);
+        this._body.wakeUp();
+        Rigidbody._tmpVec.set(force.x, force.y, force.z);
+        Rigidbody._tmpVec2.set(
+            position.x - this._body.position.x,
+            position.y - this._body.position.y,
+            position.z - this._body.position.z,
+        );
+        this._body.applyForce(Rigidbody._tmpVec, Rigidbody._tmpVec2);
     }
 
     /** Puts the rigidbody to sleep. */

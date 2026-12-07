@@ -158,6 +158,7 @@ export class Cubemap extends EngineObject implements ITextureReferent {
         const images = await Promise.all(urls.map(url => Cubemap._loadImage(url)));
 
         const cubeTexture = new THREE.CubeTexture(images);
+        cubeTexture.colorSpace = THREE.SRGBColorSpace;
         cubeTexture.needsUpdate = true;
 
         const cubemap = new Cubemap(cubeTexture, "Cubemap (6-face)");
@@ -218,6 +219,7 @@ export class Cubemap extends EngineObject implements ITextureReferent {
         const image = await Cubemap._loadImage(source);
         const texture = new THREE.Texture(image);
         texture.mapping = THREE.EquirectangularReflectionMapping;
+        texture.colorSpace = THREE.SRGBColorSpace;
         texture.needsUpdate = true;
 
         const cubemap = new Cubemap(texture, "Cubemap (equirectangular)");
@@ -328,6 +330,7 @@ export class Cubemap extends EngineObject implements ITextureReferent {
         }
 
         const cubeTexture = new THREE.CubeTexture(faces);
+        cubeTexture.colorSpace = THREE.SRGBColorSpace;
         cubeTexture.needsUpdate = true;
 
         const cubemap = new Cubemap(cubeTexture, "Cubemap (solid color)");

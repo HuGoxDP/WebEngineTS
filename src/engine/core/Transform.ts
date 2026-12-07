@@ -212,6 +212,11 @@ export class Transform extends Component {
      * effect, and every one of those allocates.
      */
     public _ensureWorldMatrix(): void {
+        if (_dirtyTransformsEnabled) {
+            for (let p = this._parent; p; p = p._parent) {
+                if (p._dirty) p._syncToThree();
+            }
+        }
         if (this._dirty) this._syncToThree();
         this._object3D.updateWorldMatrix(true, false);
     }
@@ -357,6 +362,12 @@ export class Transform extends Component {
         worldPositionStays: boolean = true
     ): void {
         if (this._parent === newParent) return;
+        for (let a: Transform | null = newParent; a; a = a._parent) {
+            if (a === this) {
+                console.error("[Transform] A Transform cannot be its own parent or the child of its descendant.");
+                return;
+            }
+        }
         if (this._dirty) this._syncToThree();
 
         // Capture world state before reparenting (if preserving)

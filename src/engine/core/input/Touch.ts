@@ -121,10 +121,15 @@ export class Touch {
                 Touch._active.set(t.identifier, info);
                 Touch._ordered.push(info);
             } else {
-                info.deltaPosition.set(x - info.position.x, y - info.position.y);
+                info.deltaPosition.set(
+                    info.deltaPosition.x + x - info.position.x,
+                    info.deltaPosition.y + y - info.position.y,
+                );
             }
             info.position.set(x, y);
-            info.phase = phase;
+            if (!(phase === TouchPhase.Moved && info.phase === TouchPhase.Began)) {
+                info.phase = phase;
+            }
             info.pressure = (t as any).force ?? 0;
             const rx = (t as any).radiusX ?? 0;
             const ry = (t as any).radiusY ?? 0;

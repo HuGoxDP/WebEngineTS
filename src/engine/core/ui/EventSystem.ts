@@ -314,7 +314,8 @@ export class EventSystem {
 
             const stick = pad.leftStick;
             if (Math.abs(stick.x) > Math.abs(x)) x = stick.x;
-            if (Math.abs(stick.y) > Math.abs(y)) y = stick.y;
+            // Stick y is up-positive; navigation y is screen-down.
+            if (Math.abs(stick.y) > Math.abs(y)) y = -stick.y;
 
             if (pad.getButton(GamepadButton.DPadLeft)) x = -1;
             else if (pad.getButton(GamepadButton.DPadRight)) x = 1;

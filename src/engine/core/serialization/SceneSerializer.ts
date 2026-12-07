@@ -2949,7 +2949,7 @@ export class SceneSerializer {
                 : ref.sprite !== undefined
                     ? ValueSerializer._buildSprite(asset, ref.sprite)
                     : asset;
-            SceneSerializer._assign(ref.component, ref.field, value);
+            SceneSerializer._writeRef(ref.component, ref.field, ref.arrayIndex ?? null, value);
             resolved++;
         }
 

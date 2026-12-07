@@ -3,14 +3,14 @@
   "version": "0.3.0",
   "description": "Unity-like game engine for the web, built on TypeScript + Three.js",
   "type": "module",
-  "main": "./dist/WebEngineTS.cjs.js",
+  "main": "./dist/WebEngineTS.cjs",
   "module": "./dist/WebEngineTS.esm.js",
   "types": "./dist/WebEngineTS.d.ts",
   "exports": {
     ".": {
       "types": "./dist/WebEngineTS.d.ts",
       "import": "./dist/WebEngineTS.esm.js",
-      "require": "./dist/WebEngineTS.cjs.js"
+      "require": "./dist/WebEngineTS.cjs"
     },
     "./player-host": {
       "types": "./dist/player-host.d.ts",
