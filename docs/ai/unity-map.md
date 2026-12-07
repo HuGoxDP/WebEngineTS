@@ -60,6 +60,7 @@ Import everything from `"WebEngineTS"`. Never import `three`.
 | `LayerMask` | missing | Layers are plain numbers (`go.layer`, `Camera.cullingMask`). |
 | `Application` | `Application` | Host side: `loadScenarioFromBuffer`, `loadScenarioFromUrl`, `loadScenarioFromManifest`, `isPlaying`, `version`. Scenario code does not create it. |
 | `Canvas`, `Text`, `Image`, `Button`, `Slider`, `Toggle` | `Canvas`, `UIText`, `UIImage`, `Button`, `Slider`, `Toggle` | `RectTransform` is Y-down. Also `ScrollRect`, `Dropdown`, layout groups. |
+| `TextAnchor.MiddleCenter`, `TextAlignment` | `TextAlignment` + `VerticalAlignment` | Two separate `UIText` properties: `alignment = TextAlignment.Center` and `verticalAlignment = VerticalAlignment.Middle` (`Left/Center/Right`, `Top/Middle/Bottom`). No `MiddleCenter`. |
 | `[SerializeField]`, `[Header]`, `[Range]` | `@SerializedField()`, `@Header()`, `@Range()` | Decorators; put `@Serializable()` on the class. |
 | `[RequireComponent]` | missing | |
 | Cinemachine | `CinemachineBrain`, `CinemachineVirtualCamera` and body/aim components | |

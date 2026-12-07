@@ -111,7 +111,42 @@ Lifecycle: `awake` (may be async) once, `start` once, then each frame `fixedUpda
   `assets/`). It throws if the asset is missing.
 - **UI uses Y-down.** `anchorMin`/`anchorMax` `(0, 0)` is the top-left corner and a larger `anchoredPosition.y`
   moves an element down. The FPS label in the scenario above is the pattern: a `Canvas` object, a child with a
-  `RectTransform`, then `UIText`.
+  `RectTransform`, then `UIText`. Rule: the element's `pivot` point sits `anchoredPosition` away from the anchor
+  point, so use the same value for anchor and pivot to pin an edge: bottom-centre is anchor and pivot `(0.5, 1)`
+  with `anchoredPosition (0, -20)` (the element's bottom edge 20 above the bottom); top-right is `(1, 0)` with `(-20, 20)`.
+- **Colours are copies.** `material.color` returns a clone and the setter copies, so `material.color.r = 1` or
+  `Color.Lerp(a, b, t, material.color)` changes nothing. Assign: `material.color = Color.Lerp(a, b, t)`.
+- **Defaults.** `Mesh.createSphere()` has radius 0.5 (diameter 1), `createCube()` edge 1. `UIText` is left/top aligned.
+
+## Button, text alignment, keys
+
+```ts
+const buttonObject = new GameObject("Grow Button");
+buttonObject.transform.setParent(hud.transform, false);        // hud: the Canvas object
+const r = buttonObject.addComponent(RectTransform);
+r.anchorMin = new Vector2(0.5, 1); r.anchorMax = new Vector2(0.5, 1);   // bottom-centre
+r.pivot = new Vector2(0.5, 1); r.anchoredPosition = new Vector2(0, -20);
+r.sizeDelta = new Vector2(160, 44);
+const button = buttonObject.addComponent(Button);   // paints its own rounded rect and centred caption
+button.text = "Grow";
+button.normalColor = new Color(0.2, 0.5, 0.9, 1);   // also highlightedColor, pressedColor, textColor
+button.onClick.addListener(() => this.grow());      // UIEvent<void>; removeListener(fn) undoes it
+
+label.alignment = TextAlignment.Center;             // horizontal: Left | Center | Right
+label.verticalAlignment = VerticalAlignment.Middle; // vertical: Top | Middle | Bottom (Unity TextAnchor.MiddleCenter)
+
+// in update():
+if (Input.getKeyDown(KeyCode.Space)) this.grow();   // true on the frame the key went down
+```
+
+- A `Button` needs no `UIImage` or child `UIText`. Its `normalColor` (default dark grey) is drawn over a
+  `UIImage` added before it on the same object, so that tint is hidden, and `transition` defaults to `SelectableTransition.None`, so `targetGraphic`
+  does nothing. To build a button from a `UIImage` plus a child `UIText` instead, set
+  `transition = SelectableTransition.ColorTint` and `targetGraphic = image`; `colors` then overwrite `image.color`
+  per state.
+- Enter and Space also activate the focused control (a clicked button keeps focus), firing `onClick` too. Bind
+  a different key, or set `EventSystem.keyboardNavigation = false`, when keys do what the button does.
+- `Input.getAxis` always returns 0 (G10, `known-issues.json`): read `getKey` instead.
 
 ## Build and run
 
@@ -123,8 +158,9 @@ npm run build -- --scenario <Name>      # ReleaseScenarios/<Name>.zip
 An AI assistant builds and runs any scenario folder (also one outside `Scenarios/`) with the
 WebEngineTS-Agent tools, as the MCP server `webengine` or the `wetools` CLI: `scenario_build` (does it
 compile?), `scenario_run` (`frames`, `shots`), then `scene_tree` / `query` / `inspect` / `logs` in an open
-session. Errors come back as `diagnostics` with `scripts/<File>.ts:<line>`. The engine does not depend on
-that repo; this is only a pointer.
+session. Errors come back as `diagnostics` with `scripts/<File>.ts:<line>`. These tools cannot inject clicks or
+key presses yet, so check UI behaviour by reading state (`inspect`), not by simulating input. The engine does not
+depend on that repo; this is only a pointer.
 
 ### Check UI at runtime
 
