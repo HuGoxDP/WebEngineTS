@@ -30,7 +30,7 @@ Import everything from `"WebEngineTS"`. Never import `three`.
 | `Time` | `Time` | `deltaTime`, `fixedDeltaTime`, `time`, `timeScale`, `unscaledDeltaTime`, `unscaledTime`, `frameCount`, `smoothDeltaTime`, `realtimeSinceStartup`. |
 | `1f / Time.unscaledDeltaTime` (FPS) | `1 / Time.unscaledDeltaTime` | No `fps` property; guard against 0 on the first frame. |
 | `Input` | `Input` | `getKey`, `getKeyDown`, `getKeyUp`, `getMouseButton*`, `mousePosition`, `mouseDelta`, `mouseScrollDelta`, `anyKey`, `lockCursor`/`unlockCursor`. `getAxis`/`getAxisRaw` for Horizontal and Vertical (WASD and arrows). Also `Gamepad` and `Touch`. |
-| `KeyCode` | `KeyCode` | Enum of DOM `KeyboardEvent.code` values. |
+| `KeyCode` | `KeyCode` | Enum of DOM `KeyboardEvent.code` values: `KeyCode.KeyN` (not `N`), `KeyCode.Digit1`, `KeyCode.Space`, `KeyCode.ArrowLeft`. |
 | `Resources` | `Resources` | `load`, `loadAsync`, `tryLoad`, `loadAll`, `exists`, `getUrl`, `release`. Reads the scenario archive (`assets/`). |
 | `Debug` | `Debug` | `Debug.log`, `warn`, `error`, `assert`. Host-only log capture: `Debug.capture` (see AGENTS.md). missing: `DrawLine`, `LogFormat`, `LogException`. |
 | `SceneManager` | `SceneManager` | `loadScene(name, LoadSceneMode?)`, `createScene`, `activeScene`, `getSceneByName`, `unloadScene`, events `onSceneLoaded`, `onSceneUnloaded`, `onActiveSceneChanged`. missing: loading by build index. |
