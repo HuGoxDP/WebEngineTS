@@ -247,6 +247,8 @@ export class Input {
         Input._resetFrame();
         Input._cursorLocked = false;
         Input._mousePosition.set(0, 0);
+        Input._axisValues.set("Horizontal", 0);
+        Input._axisValues.set("Vertical", 0);
 
         const h = Input._handlers;
         const canvas = Input._canvas;
@@ -314,7 +316,7 @@ export class Input {
     /**
      * @internal
      * Updates smoothed axis values. Called once per frame by Application
-     * with the current unscaled delta time.
+     * right after `Time._update`, with the unscaled delta time.
      *
      * @param dt  unscaled delta time for this frame (seconds).
      */

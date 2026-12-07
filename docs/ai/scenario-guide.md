@@ -146,7 +146,7 @@ if (Input.getKeyDown(KeyCode.Space)) this.grow();   // true on the frame the key
   per state.
 - Enter and Space also activate the focused control (a clicked button keeps focus), firing `onClick` too. Bind
   a different key, or set `EventSystem.keyboardNavigation = false`, when keys do what the button does.
-- `Input.getAxis` always returns 0 (G10, `known-issues.json`): read `getKey` instead.
+- `Input.getAxis("Horizontal" | "Vertical")` is smoothed WASD/arrow input; `getAxisRaw` is the instant -1/0/1.
 
 ## Build and run
 

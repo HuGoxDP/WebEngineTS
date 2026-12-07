@@ -7,12 +7,13 @@ import { Scenario } from "../scenario/Scenario.ts";
 import { ScenarioBehaviour } from "../scenario/ScenarioBehaviour.ts";
 import { SceneManager } from "../SceneManager.ts";
 import { SceneSerializer, type SerializedGameObject } from "../serialization/SceneSerializer.ts";
+import { Random } from "../math/Random.ts";
 import { Time } from "../Time.ts";
 import { Debug, type LogEntry } from "./Debug.ts";
 import { HostLock } from "./HostLock.ts";
 import { MemoryProfiler, type MemoryReport } from "./MemoryProfiler.ts";
 
-export type BridgeErrorCode = "no-app" | "not-found" | "no-frame" | "locked" | "error";
+export type BridgeErrorCode = "no-app" | "not-found" | "no-frame" | "locked" | "error" | "bad-args" | "capped" | "not-supported";
 
 /** Every bridge method answers with this and never throws. `truncated` is set when a limit cut the answer short. */
 export type R<T> =
@@ -68,12 +69,26 @@ export type WebEngineBridgeV1 = {
     memory(): R<MemoryReport>;
     types(): R<string[]>;
     build(): R<IEngineBuildInfo>;
+    /** Stops the wall-clock loop; idempotent. `frame` is `Time.frameCount`. */
+    pause(): R<{ frame: number }>;
+    /** Restarts the wall-clock loop; idempotent. */
+    resume(): R<{ frame: number }>;
+    /**
+     * While paused, runs `n` whole frames (0..10000) of `dt` seconds (default `Time.fixedDeltaTime`, at most `Time.maximumDeltaTime`), rendering each.
+     * A throwing frame ends the batch: `ran` counts frames started, `error.frame` is that frame's `Time.frameCount`.
+     */
+    step(n: number, dt?: number): R<{ frame: number; ran: number; error?: { frame: number; message: string; stack?: string } }>;
+    /** Reads, or with `x >= 0` sets, `Time.timeScale`. */
+    timeScale(x?: number): R<{ timeScale: number }>;
+    /** Seeds `Random`; the sequence then repeats. */
+    seed(s: number): R<{ seed: number }>;
 };
 
 const _GLOBAL = "__webengine_bridge__";
 const _DEFAULT_LIMIT = 5000;
 const _MAX_LIMIT = 20_000;
 const _QUERY_LIMIT = 100;
+const _STEP_CAP = 10_000;
 const _FIELD_DEPTH = 2;
 const _FIELD_KEYS = 200;
 const _FIELD_ITEMS = 50;
@@ -282,7 +297,7 @@ async function _dataUrl(blob: Blob): Promise<string> {
 
 const _bridge: WebEngineBridgeV1 = Object.freeze({
     version: 1 as const,
-    features: Object.freeze(["query", "ref", "pose", "scenario"]),
+    features: Object.freeze(["query", "ref", "pose", "scenario", "time", "random"]),
 
     tree(opts?: { depth?: number; limit?: number }): R<TreeNode[]> {
         return _safe(() => {
@@ -353,6 +368,58 @@ const _bridge: WebEngineBridgeV1 = Object.freeze({
 
     memory(): R<MemoryReport> {
         return _safe(() => _ok(MemoryProfiler.snapshot()));
+    },
+
+    pause(): R<{ frame: number }> {
+        return _safe(() => {
+            const app = _app();
+            if (!app) return _fail("no-app", "no running application.");
+            if (!app._hostPause()) return _fail("not-supported", "the loop is not running.");
+            return _ok({ frame: Time.frameCount });
+        });
+    },
+
+    resume(): R<{ frame: number }> {
+        return _safe(() => {
+            const app = _app();
+            if (!app) return _fail("no-app", "no running application.");
+            app._hostResume();
+            return _ok({ frame: Time.frameCount });
+        });
+    },
+
+    step(n: number, dt?: number) {
+        return _safe(() => {
+            const app = _app();
+            if (!app) return _fail("no-app", "no running application.");
+            if (!Number.isInteger(n) || n < 0) return _fail("bad-args", "n must be an integer >= 0.");
+            if (n > _STEP_CAP) return _fail("capped", `n is at most ${_STEP_CAP}.`);
+            const delta = dt === undefined ? Time.fixedDeltaTime : dt;
+            if (typeof delta !== "number" || !(delta >= 0) || delta > Time.maximumDeltaTime) {
+                return _fail("bad-args", `dt must be a number in [0, ${Time.maximumDeltaTime}] seconds.`);
+            }
+            if (!app._isHostPaused) return _fail("not-supported", "step needs the loop paused: call pause first.");
+            const { ran, error } = app._hostStep(n, delta);
+            return _ok(error ? { frame: Time.frameCount, ran, error } : { frame: Time.frameCount, ran });
+        });
+    },
+
+    timeScale(x?: number): R<{ timeScale: number }> {
+        return _safe(() => {
+            if (x !== undefined) {
+                if (typeof x !== "number" || !Number.isFinite(x) || x < 0) return _fail("bad-args", "timeScale must be a finite number >= 0.");
+                Time.timeScale = x;
+            }
+            return _ok({ timeScale: Time.timeScale });
+        });
+    },
+
+    seed(s: number): R<{ seed: number }> {
+        return _safe(() => {
+            if (typeof s !== "number" || !Number.isFinite(s)) return _fail("bad-args", "seed must be a finite number.");
+            Random.seed(s);
+            return _ok({ seed: s });
+        });
     },
 
     types(): R<string[]> {

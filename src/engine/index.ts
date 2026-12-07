@@ -121,6 +121,7 @@ export { PostProcessVolume } from "./core/postprocessing/PostProcessVolume";
 // MATH
 // =====================
 export { Mathf } from "./core/math/Mathf";
+export { Random } from "./core/math/Random";
 export { AnimationCurve, Keyframe, WrapMode, WeightedMode } from "./core/math/AnimationCurve";
 export { Vector2 } from "./core/math/Vector2";
 export { Vector3 } from "./core/math/Vector3";
@@ -424,6 +425,7 @@ import { VignetteEffect } from "./core/postprocessing/VignetteEffect";
 import { PostProcessVolume } from "./core/postprocessing/PostProcessVolume";
 
 import { Mathf } from "./core/math/Mathf";
+import { Random } from "./core/math/Random";
 import { AnimationCurve, Keyframe, WrapMode, WeightedMode } from "./core/math/AnimationCurve";
 import { Vector2 } from "./core/math/Vector2";
 import { Vector3 } from "./core/math/Vector3";
@@ -605,7 +607,7 @@ const WebEngineTS = {
     ValueSerializer, SceneSerializer, ASSET_FILE_FORMAT, UnsupportedFormatError, MissingComponent, MissingValue, Prefab, AssetFiles,
 
     // Math
-    Mathf, AnimationCurve, Keyframe, WrapMode, WeightedMode,
+    Mathf, Random, AnimationCurve, Keyframe, WrapMode, WeightedMode,
     Vector2, Vector3, Vector4, Quaternion, Matrix4x4,
     Color, Bounds, Rect, Ray,
 

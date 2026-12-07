@@ -383,6 +383,9 @@ export class Application {
     /** Whether the game loop is active. */
     public isPlaying: boolean = false;
 
+    private _hostPaused = false;
+    private _rafPending = false;
+
     /**
      * When `true`, {@link loadScenarioFromBuffer} / {@link loadScenarioFromUrl}
      * pre-compile all shaders (via {@link warmupShaders}) during loading, before
@@ -519,6 +522,7 @@ export class Application {
     public run(): void {
         if (this.isPlaying) return;
         this.isPlaying = true;
+        this._hostPaused = false;
         this._firstRender = true;
         Profiler._reset();
         this._lastFrameTime = performance.now();
@@ -918,13 +922,11 @@ export class Application {
      * reaches the host, and the frame it broke stays broken.
      */
     private _loop = (): void => {
-        if (!this.isPlaying) return;
+        this._rafPending = false;
+        if (!this.isPlaying || this._hostPaused) return;
+        this._rafPending = true;
         requestAnimationFrame(this._loop);
 
-        // Roll the marker profiler to a new frame (no-op unless Profiler.enabled).
-        Profiler._beginFrame();
-
-        // 1. Compute delta time
         const now = performance.now();
         let frameDelta = (now - this._lastFrameTime) / 1000;
         this._lastFrameTime = now;
@@ -934,8 +936,64 @@ export class Application {
             frameDelta = Time.maximumDeltaTime;
         }
 
+        this._runFrame(frameDelta, now);
+    };
+
+    /**
+     * @internal
+     * Stops the wall-clock loop: no frame runs until {@link _hostResume} or
+     * {@link _hostStep}. Returns false when the loop is not running.
+     */
+    public _hostPause(): boolean {
+        if (!this.isPlaying) return false;
+        this._hostPaused = true;
+        return true;
+    }
+
+    /** @internal Restarts the wall-clock loop; its first delta is measured from now, not from the pause. */
+    public _hostResume(): void {
+        if (!this._hostPaused) return;
+        this._hostPaused = false;
+        this._lastFrameTime = performance.now();
+        if (this.isPlaying && !this._rafPending) {
+            this._rafPending = true;
+            requestAnimationFrame(this._loop);
+        }
+    }
+
+    /** @internal True while {@link _hostPause} holds the loop. */
+    public get _isHostPaused(): boolean {
+        return this._hostPaused;
+    }
+
+    /**
+     * @internal
+     * Runs `count` whole frames of `dt` seconds each, synchronously, rendering
+     * every one. Only while paused. A callback that throws ends the batch; the
+     * error comes back with the `Time.frameCount` of the frame it broke.
+     */
+    public _hostStep(count: number, dt: number): { ran: number; error?: { frame: number; message: string; stack?: string } } {
+        if (!this._hostPaused) throw new Error("[Application] _hostStep() needs the loop paused.");
+        let ran = 0;
+        for (; ran < count; ran++) {
+            try {
+                this._runFrame(dt, performance.now());
+            } catch (e) {
+                const err = e instanceof Error ? e : new Error(String(e));
+                return { ran: ran + 1, error: { frame: Time.frameCount, message: `${err.name}: ${err.message}`, stack: err.stack } };
+            }
+        }
+        return { ran };
+    }
+
+    /** One frame of the given delta; the body shared by the wall-clock loop and {@link _hostStep}. */
+    private _runFrame(frameDelta: number, now: number): void {
+        // Roll the marker profiler to a new frame (no-op unless Profiler.enabled).
+        Profiler._beginFrame();
+
         // 2. Update engine time
         Time._update(frameDelta);
+        Input._updateAxes(Time.unscaledDeltaTime);
 
         // 2a. Poll gamepads (once per frame, before any Update sees input)
         Gamepad._update();
@@ -1098,7 +1156,7 @@ export class Application {
                 fixedUpdateMs, updateMs, lateUpdateMs, renderMs,
             );
         }
-    };
+    }
 
     // ==================== RENDERING (PRIVATE) ====================
 
