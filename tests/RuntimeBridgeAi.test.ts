@@ -214,13 +214,29 @@ describe("scenario() (DW-3.4)", () => {
 
     test("class and public fields; private and function members left out", async () => {
         const b = bridge();
-        await run(`step = 3; label = "hi"; flag = true; ratio = NaN; _hidden = 1; nested = { a: 1, deeper: { x: 1, deepest: { y: 1 } } }; list = [1, 2];\n fn() {}`);
+        await run(`step = 3; label = "hi"; flag = true; ratio = NaN; nested = { a: 1, deeper: { x: 1, deepest: { y: 1 } } }; list = [1, 2];\n fn() {}`);
         const v = ok<any>(b.scenario());
         expect(v.class).toBe("Lab");
         expect(v.fields).toMatchObject({ step: 3, label: "hi", flag: true, ratio: "NaN", list: [1, 2] });
         expect(v.fields.nested).toEqual({ a: 1, deeper: { x: 1, deepest: "[Object]" } });
-        expect(v.fields).not.toHaveProperty("_hidden");
         expect(v.fields).not.toHaveProperty("fn");
+    });
+
+    test("DW-4.3: _private user fields show; engine base fields never do", async () => {
+        const b = bridge();
+        await run(`_state = "running"; _tick = 7; step = 1; _inner = { _deep: 1, shown: 2 };`);
+        const v = ok<any>(b.scenario());
+        expect(v.fields).toMatchObject({ _state: "running", _tick: 7, step: 1 });
+        expect(v.fields._inner).toEqual({ shown: 2 });
+        for (const k of Object.keys(new ScenarioBehaviour())) expect(v.fields).not.toHaveProperty(k);
+        expect(v.fields).not.toHaveProperty("_context");
+        expect(v.fields).not.toHaveProperty("_started");
+    });
+
+    test("a behaviour with no fields of its own returns an empty fields object", async () => {
+        const b = bridge();
+        await run(``);
+        expect(ok<any>(b.scenario()).fields).toEqual({});
     });
 
     test("cycles are cut and a throwing getter does not fail the call", async () => {
