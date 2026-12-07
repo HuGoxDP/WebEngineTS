@@ -70,7 +70,7 @@ function makeEngine(options: { frameCount?: number } = {}) {
         loadScenarioFromManifest = load;
     }
     const engine = {
-        Application, MemoryProfiler: profiler, Scenario: scenario, Texture2D: texture,
+        Application, MemoryProfiler: profiler, Scenario: scenario, RuntimeBridge: { lockHost: vi.fn() }, Texture2D: texture,
         AudioManager: { resume: vi.fn(async () => undefined) },
         BuildInfo: { version: "0.1.0-test", builtAt: "2026-10-25T00:00:00.000Z" },
         Time: {

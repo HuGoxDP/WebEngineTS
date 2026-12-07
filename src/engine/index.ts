@@ -417,6 +417,8 @@ import { AssetFiles } from "./core/serialization/AssetFiles";
 import { MemoryProfiler } from "./core/diagnostics/MemoryProfiler";
 import { Benchmark } from "./core/diagnostics/Benchmark";
 import { Profiler } from "./core/diagnostics/Profiler";
+import { Debug } from "./core/diagnostics/Debug";
+import { RuntimeBridge } from "./core/diagnostics/RuntimeBridge";
 
 import { PostProcessing } from "./core/postprocessing/PostProcessing";
 import { PostEffect } from "./core/postprocessing/PostEffect";
@@ -695,7 +697,7 @@ const WebEngineTS = {
     UITween, UITweenHandle, UIEase,
 
     // Diagnostics
-    MemoryProfiler, Benchmark, Profiler,
+    MemoryProfiler, Benchmark, Profiler, Debug, RuntimeBridge,
 
     // Scenario
     Scenario, ScenarioBehaviour, ScenarioAssets,
