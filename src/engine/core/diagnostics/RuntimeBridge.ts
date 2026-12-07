@@ -4,6 +4,7 @@ import { EngineObject } from "../EngineObject.ts";
 import { GameObject } from "../GameObject.ts";
 import { TypeRegistry } from "../reflection/TypeRegistry.ts";
 import { Scenario } from "../scenario/Scenario.ts";
+import { ScenarioBehaviour } from "../scenario/ScenarioBehaviour.ts";
 import { SceneManager } from "../SceneManager.ts";
 import { SceneSerializer, type SerializedGameObject } from "../serialization/SceneSerializer.ts";
 import { Time } from "../Time.ts";
@@ -243,11 +244,17 @@ function _field(v: unknown, depth: number, seen: Set<object>, b: FieldBudget): u
     }
 }
 
-function _fields(obj: object, depth: number, seen: Set<object>, b: FieldBudget): Record<string, unknown> {
+const _isPrivate = (k: string): boolean => k.startsWith("_");
+
+let _baseKeys: ReadonlySet<string> | undefined;
+/** Own fields a bare engine behaviour carries; everything else on a scenario behaviour is the author's state. */
+const _engineKeys = (): ReadonlySet<string> => (_baseKeys ??= new Set(Object.keys(new ScenarioBehaviour())));
+
+function _fields(obj: object, depth: number, seen: Set<object>, b: FieldBudget, hidden: (k: string) => boolean = _isPrivate): Record<string, unknown> {
     const out: Record<string, unknown> = {};
     let n = 0;
     for (const k of Object.keys(obj)) {
-        if (k.startsWith("_")) continue;
+        if (hidden(k)) continue;
         if (n++ >= _FIELD_KEYS) { b.cut = true; break; }
         try {
             const val = _field((obj as Record<string, unknown>)[k], depth, seen, b);
@@ -319,7 +326,8 @@ const _bridge: WebEngineBridgeV1 = Object.freeze({
             const b = Scenario.current?._entryBehaviour;
             if (!b) return _fail("not-found", "no scenario behaviour is running.");
             const budget: FieldBudget = { nodes: _FIELD_NODES, cut: false };
-            const fields = _fields(b, 0, new Set([b]), budget);
+            const engine = _engineKeys();
+            const fields = _fields(b, 0, new Set([b]), budget, k => engine.has(k));
             return _ok({ class: b.constructor.name, fields }, budget.cut);
         });
     },
