@@ -208,11 +208,11 @@ test("prepack keeps `npm pack --json` stdout pure JSON and the tarball lists doc
     }
 });
 
-test("DW-6.2: known-issues.json is well formed, names G10 and every symbol exists in api.json", () => {
+test("DW-6.2: known-issues.json is well formed, no longer names the closed G10 and every symbol exists in api.json", () => {
     const { version, issues } = JSON.parse(read("known-issues.json"));
     assert.equal(version, 1);
     for (const i of issues) for (const k of ["symbol", "gap", "summary", "workaround"]) assert.equal(typeof i[k], "string", `${i.symbol}.${k}`);
-    assert.ok(issues.some(i => i.symbol === "Input.getAxis" && i.gap === "G10"));
+    assert.ok(!issues.some(i => i.gap === "G10"));
     if (!existsSync(path.join(aiDir, "api.json"))) generate();
     const stale = staleKnownIssues(JSON.parse(read("api.json")), issues);
     assert.deepEqual(stale, [], `known-issues.json names symbols missing from api.json: ${stale.join(", ")}`);

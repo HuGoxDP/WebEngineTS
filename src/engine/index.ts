@@ -121,6 +121,7 @@ export { PostProcessVolume } from "./core/postprocessing/PostProcessVolume";
 // MATH
 // =====================
 export { Mathf } from "./core/math/Mathf";
+export { Random } from "./core/math/Random";
 export { AnimationCurve, Keyframe, WrapMode, WeightedMode } from "./core/math/AnimationCurve";
 export { Vector2 } from "./core/math/Vector2";
 export { Vector3 } from "./core/math/Vector3";
@@ -205,7 +206,7 @@ export { SpriteRenderer, SpriteBillboardMode } from "./core/components/SpriteRen
 // Diagnostic
 // =====================
 export { Debug, type LogEntry } from './core/diagnostics/Debug';
-export { RuntimeBridge, type WebEngineBridgeV1, type R, type TreeNode, type BridgeErrorCode } from './core/diagnostics/RuntimeBridge';
+export { RuntimeBridge, type WebEngineBridgeV1, type R, type TreeNode, type BridgeErrorCode, type FieldDiff, type TestRun, type ProfileSummary } from './core/diagnostics/RuntimeBridge';
 export { MemoryProfiler, type MemoryReport } from './core/diagnostics/MemoryProfiler';
 export {
     Benchmark,
@@ -355,6 +356,7 @@ export { PointerEventData } from "./core/ui/PointerEventData";
 export { Scenario } from "./core/scenario/Scenario";
 export { ScenarioBehaviour } from "./core/scenario/ScenarioBehaviour";
 export { ScenarioAssets } from "./core/scenario/ScenarioAssets";
+export { ScenarioTest, type TestContext, type Expectation, type TestBody } from "./core/testing/ScenarioTest";
 export { ScenarioCategory, ScenarioLoadState } from "./core/scenario/ScenarioTypes";
 export type {
     IScenarioManifest,
@@ -416,6 +418,8 @@ import { AssetFiles } from "./core/serialization/AssetFiles";
 import { MemoryProfiler } from "./core/diagnostics/MemoryProfiler";
 import { Benchmark } from "./core/diagnostics/Benchmark";
 import { Profiler } from "./core/diagnostics/Profiler";
+import { Debug } from "./core/diagnostics/Debug";
+import { RuntimeBridge } from "./core/diagnostics/RuntimeBridge";
 
 import { PostProcessing } from "./core/postprocessing/PostProcessing";
 import { PostEffect } from "./core/postprocessing/PostEffect";
@@ -424,6 +428,7 @@ import { VignetteEffect } from "./core/postprocessing/VignetteEffect";
 import { PostProcessVolume } from "./core/postprocessing/PostProcessVolume";
 
 import { Mathf } from "./core/math/Mathf";
+import { Random } from "./core/math/Random";
 import { AnimationCurve, Keyframe, WrapMode, WeightedMode } from "./core/math/AnimationCurve";
 import { Vector2 } from "./core/math/Vector2";
 import { Vector3 } from "./core/math/Vector3";
@@ -566,6 +571,7 @@ import { PointerEventData } from "./core/ui/PointerEventData";
 
 import { Scenario } from "./core/scenario/Scenario";
 import { ScenarioBehaviour } from "./core/scenario/ScenarioBehaviour";
+import { ScenarioTest } from "./core/testing/ScenarioTest";
 import { ScenarioAssets } from "./core/scenario/ScenarioAssets";
 import { ScenarioCategory, ScenarioLoadState } from "./core/scenario/ScenarioTypes";
 
@@ -605,7 +611,7 @@ const WebEngineTS = {
     ValueSerializer, SceneSerializer, ASSET_FILE_FORMAT, UnsupportedFormatError, MissingComponent, MissingValue, Prefab, AssetFiles,
 
     // Math
-    Mathf, AnimationCurve, Keyframe, WrapMode, WeightedMode,
+    Mathf, Random, AnimationCurve, Keyframe, WrapMode, WeightedMode,
     Vector2, Vector3, Vector4, Quaternion, Matrix4x4,
     Color, Bounds, Rect, Ray,
 
@@ -693,10 +699,10 @@ const WebEngineTS = {
     UITween, UITweenHandle, UIEase,
 
     // Diagnostics
-    MemoryProfiler, Benchmark, Profiler,
+    MemoryProfiler, Benchmark, Profiler, Debug, RuntimeBridge,
 
     // Scenario
-    Scenario, ScenarioBehaviour, ScenarioAssets,
+    Scenario, ScenarioBehaviour, ScenarioAssets, ScenarioTest,
     ScenarioCategory, ScenarioLoadState,
 } as const;
 
