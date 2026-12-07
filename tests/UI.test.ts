@@ -4608,7 +4608,7 @@ describe("ScrollRect", () => {
     test("the wheel scrolls when the pointer is over the view", () => {
         const { crt } = makeScroll();
 
-        vi.spyOn(Input, "mouseScrollDelta", "get").mockReturnValue(new Vector2(0, 1));
+        vi.spyOn(Input, "mouseScrollDelta", "get").mockReturnValue(new Vector2(0, -1));
         vi.spyOn(EventSystem, "getPointerPosition").mockImplementation(
             out => out.set(100, 50),
         );
