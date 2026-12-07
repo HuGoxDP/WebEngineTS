@@ -1,6 +1,7 @@
 // path: src/engine/core/scenario/Scenario.ts
 
 import { HostLock } from "../diagnostics/HostLock.ts";
+import { ScenarioTest } from "../testing/ScenarioTest.ts";
 import JSZip from "jszip";
 import { EngineObject } from "../EngineObject.ts";
 import { _isEditMode } from "../_PlayMode.ts";
@@ -608,6 +609,7 @@ export class Scenario extends EngineObject {
         this._timeToFirstFrame = -1;
         this._deferredLoadStarted = false;
         this._entryReady = false;
+        ScenarioTest._clear();
 
         try {
             // Create a dedicated scene for this scenario
@@ -645,6 +647,7 @@ export class Scenario extends EngineObject {
             // here covers both races.
             if (this._importAborted || this._isUnloaded())
                 return;
+            await this._importTests();
 
             // Awake — the scenario builds its world here (may be async).
             // An `unload()` during this await is a host teardown the host
@@ -906,6 +909,7 @@ export class Scenario extends EngineObject {
         }
         this._entryPoint = null;
         this._entryReady = false;
+        ScenarioTest._clear();
 
         // 2. Destroy the scenario's scene (all GameObjects, Three.js objects).
         //    Through SceneManager, not `scene.destroy()` directly: destroying it
@@ -996,8 +1000,10 @@ export class Scenario extends EngineObject {
         //    graph has to be fully rewritten before any of it runs.
         const scriptFiles: Map<string, string> = new Map(); // script path → source code
 
+        // Tests are read only for a host that opened the bridge; a platform run never fetches them.
+        const testPaths = HostLock.isOpen ? (source.listTests?.() ?? []) : [];
         await Promise.all(
-            source.listScripts().map(async path => {
+            [...source.listScripts(), ...testPaths].map(async path => {
                 scriptFiles.set(path, await source.readScript(path));
             })
         );
@@ -1235,7 +1241,7 @@ export class Scenario extends EngineObject {
      */
     private async _importRemainingScripts(): Promise<void> {
         const entryPath = `scripts/${this._manifest!.entryPoint}`;
-        const paths = [...this._scriptBlobUrlMap.keys()].filter(p => p !== entryPath).sort();
+        const paths = [...this._scriptBlobUrlMap.keys()].filter(p => p !== entryPath && !p.startsWith("tests/")).sort();
 
         for (const path of paths) {
             const blobUrl = this._scriptBlobUrlMap.get(path)!;
@@ -1262,6 +1268,25 @@ export class Scenario extends EngineObject {
                 // A plain script failure: log it and keep going.
                 const message = error instanceof Error ? error.message : String(error);
                 console.error(`[Scenario] Script "${path}" failed to load: ${message}`);
+            }
+        }
+    }
+
+    /**
+     * Imports the pre-linked `tests/` modules, after every script, so their
+     * `ScenarioTest.define` calls register. A module that throws is logged and skipped.
+     */
+    private async _importTests(): Promise<void> {
+        const paths = [...this._scriptBlobUrlMap.keys()].filter(p => p.startsWith("tests/")).sort();
+        for (const path of paths) {
+            const blobUrl = this._scriptBlobUrlMap.get(path)!;
+            ScenarioTest._beginModule(path, blobUrl);
+            try {
+                await import(/* @vite-ignore */ blobUrl);
+            } catch (error) {
+                console.error(`[Scenario] Test module "${path}" failed to load: ${error instanceof Error ? error.message : String(error)}`);
+            } finally {
+                ScenarioTest._endModule();
             }
         }
     }

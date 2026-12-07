@@ -195,6 +195,35 @@ string), `memory()`, `types()`, `build()`. A closed bridge answers `code: "locke
 
 Scenario code uses plain `Debug.log` / `warn` / `error`; never opens, starts or reads capture.
 
+## Tests for a scenario (ScenarioTest)
+
+A scenario can carry tests that a host runs against the live scene. Put them in `tests/*.ts` next to
+`scripts/`; they are compiled and packed with the scenario, and they are loaded only when the host opened
+the runtime bridge, so a student's run never sees them.
+
+```ts
+import { ScenarioTest } from "WebEngineTS";
+
+ScenarioTest.define("start button spawns an enemy", async t => {
+    await t.frames(5);                       // whole frames, deterministic (the loop is held paused)
+    await t.click("UI/StartButton");         // path or n<id> ref; a refused click fails the test
+    await t.press("Space");                  // KeyCode value; held one frame, released one frame
+    t.expect(t.find("Enemy").activeSelf).toBeTruthy();
+    t.expect(t.find("Player").transform.position.y).toBeCloseTo(1, 2);
+    t.expect(score).toBe(10);
+});
+```
+
+`t.expect(v)` has `toBe` (Object.is), `toBeCloseTo(n, digits = 2)` and `toBeTruthy`. A test ends as `pass`,
+`fail` (an expectation missed: message, expected, actual, stack), `error` (the body threw) or `timeout`
+(more than 3600 frames, or 30 s; `runTest(name, { maxFrames })` changes the frame cap). Test files import
+scripts by relative path (`../scripts/Player.js`). The host lists them with the bridge's `tests()` and runs
+one with `runTest(name)`; `profile(frames)` returns a compact timing summary.
+
+With `RuntimeBridge.enable({ write: true }) ` the host may also change the scene: `set("Lamp/PointLight.intensity", 2)`,
+`call(ref, "Game.Hero", "bump", [1])` (public methods of your own scripts only), `addComponent`, `removeComponent`.
+Each returns a diff whose `before` side undoes it; without the write flag all of them answer `locked`.
+
 ## Do and do not
 
 - Do read `llms-full.txt` before using a method you remember from Unity.

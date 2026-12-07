@@ -22,6 +22,11 @@ import { Time } from "../Time.ts";
 import { Debug, type LogEntry } from "./Debug.ts";
 import { HostLock } from "./HostLock.ts";
 import { MemoryProfiler, type MemoryReport } from "./MemoryProfiler.ts";
+import { Profiler } from "./Profiler.ts";
+import { Component } from "../Component.ts";
+import { ScriptableBehaviour } from "../ScriptableBehaviour.ts";
+import { FieldWriter } from "../serialization/FieldWriter.ts";
+import { ScenarioTest, type TestDriver, type TestFailureInfo, type TestStatus } from "../testing/ScenarioTest.ts";
 
 export type BridgeErrorCode = "no-app" | "not-found" | "no-frame" | "locked" | "error" | "bad-args" | "capped" | "not-supported";
 
@@ -68,7 +73,19 @@ export type VisibleHit = { ref: string; path: string; rect: { x: number; y: numb
 export type CaptureOptions = { camera?: string; object?: string; width?: number; height?: number; type?: "png" | "jpeg" };
 export type CaptureResult = { dataUrl: string; width: number; height: number };
 
-/** The read-only surface a host opens and an external driver queries. Version 1. */
+export type FieldDiff = { path: string; before: unknown; after: unknown };
+export type TestRun = { name: string; status: TestStatus; frames: number; ms: number; failure?: TestFailureInfo };
+export type ProfileSummary = {
+    frames: number;
+    frameMs: { mean: number; p95: number };
+    phases: Record<string, number>;
+    top: { name: string; ms: number; calls: number }[];
+    drawCalls: number;
+    triangles: number;
+    heapMb: number | null;
+};
+
+/** The surface a host opens and an external driver queries. Version 1. */
 export type WebEngineBridgeV1 = {
     readonly version: 1;
     /** Capabilities added since v1, so a driver can ask instead of guessing. */
@@ -111,6 +128,31 @@ export type WebEngineBridgeV1 = {
     click(idOrRef: string): R<ClickResult>;
     /** Objects with a renderer that `camera` (default main) sees, nearest first, with screen boxes in canvas-relative pixels. */
     visible(opts?: { camera?: string; limit?: number }): R<VisibleHit[]>;
+    /** Tests the scenario registered with `ScenarioTest.define` (loaded only when the host opened the bridge before the scenario). */
+    tests(): R<{ name: string; file?: string }[]>;
+    /**
+     * Runs one test with the loop held paused (the previous pause state is restored), so it is deterministic.
+     * A failed expectation is `status: "fail"`, a throw is `"error"`, more than `maxFrames` (default 3600) frames or 30 s is `"timeout"`.
+     */
+    runTest(name: string, opts?: { maxFrames?: number }): Promise<R<TestRun>>;
+    /**
+     * Runs `frames` frames (1..10000, plus one more so the last frame's samples are read) and summarises them in a few hundred bytes:
+     * CPU ms per frame, per-phase means, the costliest script callbacks and `Profiler.sample` regions, draw calls, triangles, JS heap.
+     * Needs a running loop; pauses it for the run and restores it.
+     */
+    profile(frames: number): Promise<R<ProfileSummary>>;
+    /**
+     * Writes need `RuntimeBridge.enable({ write: true })`; without it every write answers `locked`.
+     * `path` is `<object path or ref>/<Component>.<field>[.sub]` (`Player/Light.intensity`, `n12/Transform.position.x`).
+     * `before` and `after` are the field in its serialized form, so `before` is enough to undo the write.
+     */
+    set(path: string, value: unknown): R<{ diff: FieldDiff }>;
+    /** Calls a public method declared on a user script (not an engine component, not an inherited engine method, not `_`-prefixed). */
+    call(idOrRef: string, component: string, method: string, args?: unknown[]): R<{ returned: unknown }>;
+    /** Adds the registered component `type`; `diff.after` is the new component as serialized. */
+    addComponent(idOrRef: string, type: string): R<{ diff: FieldDiff }>;
+    /** Removes the first (or `Type[k]`) component of that type; `diff.before` is it as serialized. */
+    removeComponent(idOrRef: string, type: string): R<{ diff: FieldDiff }>;
 };
 
 const _GLOBAL = "__webengine_bridge__";
@@ -128,6 +170,9 @@ const _INPUT_CAP = 1000;
 const _CAPTURE_CAP = 2048;
 const _CAPTURE_DEFAULT = 512;
 const _VISIBLE_LIMIT = 100;
+const _TEST_FRAMES = 3600;
+const _CALL_ARGS = 20;
+const _TOP = 10;
 
 const _ok = <T>(value: T, truncated?: boolean): R<T> => (truncated ? { ok: true, value, truncated } : { ok: true, value });
 const _fail = (code: BridgeErrorCode, message: string): { ok: false; code: BridgeErrorCode; message: string } => ({ ok: false, code, message });
@@ -471,9 +516,240 @@ async function _captureWith(o: CaptureOptions): Promise<R<CaptureResult>> {
     }
 }
 
+let _testing = false;
+let _engineTypes: ReadonlySet<string> | undefined;
+
+const _round = (x: number, digits = 3): number => Math.round(x * 10 ** digits) / 10 ** digits;
+
+/** A script of the scenario's own: a `ScriptableBehaviour` whose type the engine did not register before the host opened the bridge. */
+const _isUserScript = (c: Component): c is ScriptableBehaviour =>
+    c instanceof ScriptableBehaviour && !_engineTypes?.has(TypeRegistry.getTypeName(c) ?? "");
+
+function _write<T>(fn: (app: Application) => R<T>): R<T> {
+    return _safe(() => {
+        if (!HostLock.writeOpen) return _fail("locked", "writes are disabled: the host must call RuntimeBridge.enable({ write: true }).");
+        const app = _app();
+        return app ? fn(app) : _fail("no-app", "no running application.");
+    });
+}
+
+/** `Type` or `Type[k]` (the k-th component of that type); the registered type name or the class name. */
+function _componentOf(go: GameObject, spec: string): Component | null {
+    if (spec === "Transform") return go.transform;
+    const m = /^(.+?)(?:\[(\d+)\])?$/.exec(spec);
+    if (!m) return null;
+    const same = go.getAllComponents().filter(c => (TypeRegistry.getTypeName(c) ?? c.constructor.name) === m[1] || c.constructor.name === m[1]);
+    return same[m[2] ? Number(m[2]) : 0] ?? null;
+}
+
+function _serializedOf(go: GameObject, typeName: string, k: number): unknown {
+    return SceneSerializer.serializeGameObject(go).components.filter(c => c.type === typeName)[k] ?? null;
+}
+
+function _set(path: unknown, value: unknown): R<{ diff: FieldDiff }> {
+    const slash = typeof path === "string" ? path.lastIndexOf("/") : -1;
+    const parts = slash > 0 ? (path as string).slice(slash + 1).split(".") : [];
+    if (parts.length < 2 || parts.some(p => !p)) return _fail("bad-args", 'path must be "<object path or ref>/<Component>.<field>[.sub]", for example "Lamp/Light.intensity".');
+    const go = _goOf((path as string).slice(0, slash));
+    if (!go) return _fail("not-found", `no object at "${(path as string).slice(0, slash)}".`);
+    // A type name may itself contain dots ("Game.Hero"): take the longest leading part that names a component.
+    let k = parts.length - 1;
+    while (k > 0 && !_componentOf(go, parts.slice(0, k).join("."))) k--;
+    const comp = k > 0 ? _componentOf(go, parts.slice(0, k).join(".")) : null;
+    if (!comp) return _fail("not-found", `no component "${parts[0]}" on "${(path as string).slice(0, slash)}".`);
+    const w = FieldWriter.set(comp, parts[k], parts.slice(k + 1), value);
+    return w.ok ? _ok({ diff: { path: path as string, before: w.before, after: w.after } }) : _fail(w.reason, w.message);
+}
+
+/** The own method `name` of the nearest user class in the script's chain; engine classes and `ScriptableBehaviour` are never searched. */
+function _userMethod(comp: ScriptableBehaviour, name: string): ((...a: unknown[]) => unknown) | null {
+    for (let p = Object.getPrototypeOf(comp) as object | null; p && p !== ScriptableBehaviour.prototype; p = Object.getPrototypeOf(p)) {
+        if (_engineTypes?.has(TypeRegistry.getMeta(p.constructor as never)?.typeName ?? "")) return null;
+        const d = Object.getOwnPropertyDescriptor(p, name);
+        if (d) return typeof d.value === "function" ? d.value : null;
+    }
+    return null;
+}
+
+function _call(idOrRef: unknown, component: unknown, method: unknown, args: unknown): R<{ returned: unknown }> {
+    if (typeof component !== "string" || typeof method !== "string") return _fail("bad-args", "component and method must be strings.");
+    if (args !== undefined && !Array.isArray(args)) return _fail("bad-args", "args must be an array.");
+    if ((args?.length ?? 0) > _CALL_ARGS) return _fail("capped", `at most ${_CALL_ARGS} arguments.`);
+    const go = _goOf(idOrRef);
+    if (!go) return _fail("not-found", `no object at "${String(idOrRef)}".`);
+    const comp = _componentOf(go, component);
+    if (!comp) return _fail("not-found", `no component "${component}" on "${String(idOrRef)}".`);
+    if (!method || method.startsWith("_") || method === "constructor") return _fail("bad-args", "method names starting with _ are private.");
+    if (!_isUserScript(comp)) return _fail("bad-args", `${component} is an engine component; only methods of the scenario's own scripts can be called.`);
+    const fn = _userMethod(comp, method);
+    if (!fn) return _fail("not-found", `${component} declares no public method "${method}" (inherited engine methods cannot be called).`);
+    const result = fn.apply(comp, args ?? []);
+    if (result && typeof (result as { then?: unknown }).then === "function") {
+        (result as Promise<unknown>).then(undefined, e => console.error(`[RuntimeBridge] ${component}.${method} rejected: ${_msg(e)}`));
+        return _ok({ returned: "[Promise]" });
+    }
+    const budget: FieldBudget = { nodes: _FIELD_NODES, cut: false };
+    return _ok({ returned: _field(result, 0, new Set(), budget) ?? null }, budget.cut);
+}
+
+function _addComponent(idOrRef: unknown, type: unknown): R<{ diff: FieldDiff }> {
+    const go = _goOf(idOrRef);
+    if (!go) return _fail("not-found", `no object at "${String(idOrRef)}".`);
+    const ctor = typeof type === "string" ? TypeRegistry.get(type) : null;
+    if (!ctor || !(ctor.prototype instanceof Component) || type === "Transform") return _fail("bad-args", `"${String(type)}" is not a registered component type (see types()).`);
+    const before = go.getAllComponents().length;
+    const c = go.addComponent(ctor as new (g: GameObject) => Component);
+    if (go.getAllComponents().length === before) return _fail("bad-args", `${type} allows one per object and the object already has it.`);
+    const name = TypeRegistry.getTypeName(c) ?? c.constructor.name;
+    const k = SceneSerializer.serializeGameObject(go).components.filter(x => x.type === name).length - 1;
+    return _ok({ diff: { path: `${String(idOrRef)}/${name}`, before: null, after: _serializedOf(go, name, Math.max(k, 0)) } });
+}
+
+function _removeComponent(idOrRef: unknown, type: unknown): R<{ diff: FieldDiff }> {
+    const go = _goOf(idOrRef);
+    if (!go) return _fail("not-found", `no object at "${String(idOrRef)}".`);
+    const spec = typeof type === "string" ? type : "";
+    if (spec === "Transform") return _fail("bad-args", "a Transform cannot be removed.");
+    const comp = _componentOf(go, spec);
+    if (!comp) return _fail("not-found", `no component "${spec}" on "${String(idOrRef)}".`);
+    const name = TypeRegistry.getTypeName(comp) ?? comp.constructor.name;
+    const k = go.getAllComponents().filter(c => (TypeRegistry.getTypeName(c) ?? c.constructor.name) === name).indexOf(comp);
+    const before = _serializedOf(go, name, k);
+    return go.removeComponent(comp) ? _ok({ diff: { path: `${String(idOrRef)}/${name}`, before, after: null } }) : _fail("error", `${name} could not be removed.`);
+}
+
+function _driver(app: Application): TestDriver {
+    return {
+        step(n) {
+            const { error } = app._hostStep(n, Time.fixedDeltaTime);
+            if (!error) return;
+            const e = new Error(error.message);
+            e.name = "FrameError";
+            if (error.stack) e.stack = error.stack;
+            throw e;
+        },
+        inject(events) {
+            const bad = Input._inject(events);
+            if (bad) throw new Error(bad);
+        },
+        click(path) {
+            const r = _click(app, path);
+            return r.ok ? { clicked: r.value.clicked, reason: r.value.reason } : { clicked: false, reason: r.message };
+        },
+        find: _goOf,
+    };
+}
+
+/** Holds the loop paused for `body`, restoring the earlier state; refuses when no loop is running. */
+async function _whilePaused<T>(app: Application, body: () => Promise<R<T>>): Promise<R<T>> {
+    const was = app._isHostPaused;
+    if (!was && !app._hostPause()) return _fail("not-supported", "the loop is not running.");
+    _testing = true;
+    try {
+        return await body();
+    } catch (e) {
+        return _fail("error", _msg(e));
+    } finally {
+        _testing = false;
+        if (!was) app._hostResume();
+    }
+}
+
+async function _runTest(name: unknown, opts: { maxFrames?: number } | undefined): Promise<R<TestRun>> {
+    const gate = _safe<Application>(() => {
+        const app = _app();
+        if (!app) return _fail("no-app", "no running application.");
+        if (typeof name !== "string" || !ScenarioTest._has(name)) return _fail("not-found", `no test named "${String(name)}" (see tests()).`);
+        const cap = opts?.maxFrames;
+        if (cap !== undefined && (!Number.isInteger(cap) || cap < 1)) return _fail("bad-args", "maxFrames must be an integer >= 1.");
+        if ((cap ?? 0) > _STEP_CAP) return _fail("capped", `maxFrames is at most ${_STEP_CAP}.`);
+        if (_testing) return _fail("not-supported", "a test or profile run is already in progress.");
+        return _ok(app);
+    });
+    if (!gate.ok) return gate;
+    const app = gate.value;
+    return _whilePaused(app, async () => {
+        const t0 = performance.now();
+        const o = await ScenarioTest._run(name as string, _driver(app), opts?.maxFrames ?? _TEST_FRAMES);
+        const run: TestRun = { name: name as string, status: o.status, frames: o.frames, ms: _round(performance.now() - t0, 1) };
+        if (o.failure) run.failure = o.failure;
+        return _ok(run);
+    });
+}
+
+/** Wraps each user script's frame callbacks in a `Profiler` sample for a profile run; returns the undo. */
+function _instrument(): () => void {
+    const undo: (() => void)[] = [];
+    _walk(go => {
+        for (const c of go.getAllComponents()) {
+            if (!_isUserScript(c)) continue;
+            const label = TypeRegistry.getTypeName(c) ?? c.constructor.name;
+            for (const m of ["fixedUpdate", "update", "lateUpdate"] as const) {
+                const fn = c[m] as ((...a: unknown[]) => unknown) | undefined;
+                if (typeof fn !== "function" || fn === ScriptableBehaviour.prototype[m] || Object.prototype.hasOwnProperty.call(c, m)) continue;
+                (c as unknown as Record<string, unknown>)[m] = (...a: unknown[]): unknown => Profiler.sample(`${label}.${m}`, () => fn.apply(c, a));
+                undo.push(() => { delete (c as unknown as Record<string, unknown>)[m]; });
+            }
+        }
+        return true;
+    });
+    return () => undo.forEach(u => u());
+}
+
+async function _profile(frames: unknown): Promise<R<ProfileSummary>> {
+    const gate = _safe<Application>(() => {
+        const app = _app();
+        if (!app) return _fail("no-app", "no running application.");
+        if (!Number.isInteger(frames) || (frames as number) < 1) return _fail("bad-args", "frames must be an integer >= 1.");
+        if ((frames as number) > _STEP_CAP) return _fail("capped", `frames is at most ${_STEP_CAP}.`);
+        if (_testing) return _fail("not-supported", "a test or profile run is already in progress.");
+        return _ok(app);
+    });
+    if (!gate.ok) return gate;
+    const app = gate.value, n = frames as number;
+    return _whilePaused(app, async () => {
+        const was = Profiler.enabled;
+        Profiler.enabled = true;
+        const restore = _instrument();
+        try {
+            const cpu: number[] = [];
+            const phases = { fixedUpdate: 0, update: 0, lateUpdate: 0, render: 0 };
+            const top = new Map<string, { ms: number; calls: number }>();
+            for (let i = 0; i <= n; i++) {
+                const { error } = app._hostStep(1, Time.fixedDeltaTime);
+                if (error) return _fail("error", error.message);
+                // The profiler hands out frame i-1's markers once frame i has begun.
+                if (i > 0) for (const [k, v] of Profiler.getFrameSamples()) {
+                    const t = top.get(k) ?? { ms: 0, calls: 0 };
+                    t.ms += v.totalMs; t.calls += v.calls;
+                    top.set(k, t);
+                }
+                if (i < n) {
+                    cpu.push(Profiler.frameCpuMs);
+                    for (const k of Object.keys(phases) as (keyof typeof phases)[]) phases[k] += Profiler.phases[k];
+                }
+            }
+            const stats = Profiler.computeStats(cpu);
+            const mem = MemoryProfiler.snapshot();
+            return _ok({
+                frames: n,
+                frameMs: { mean: _round(stats.mean), p95: _round(stats.p95) },
+                phases: Object.fromEntries(Object.entries(phases).map(([k, v]) => [k, _round(v / n)])),
+                top: [...top].sort((a, b) => b[1].ms - a[1].ms).slice(0, _TOP).map(([name, v]) => ({ name: name.slice(0, 80), ms: _round(v.ms), calls: v.calls })),
+                drawCalls: mem.renderStats?.drawCalls ?? 0,
+                triangles: mem.renderStats?.triangles ?? 0,
+                heapMb: mem.jsHeap ? _round(mem.jsHeap.used / 1048576, 1) : null,
+            });
+        } finally {
+            restore();
+            Profiler.enabled = was;
+        }
+    });
+}
+
 const _bridge: WebEngineBridgeV1 = Object.freeze({
     version: 1 as const,
-    features: Object.freeze(["query", "ref", "pose", "scenario", "time", "random", "input", "click", "visible", "capture2"]),
+    features: Object.freeze(["query", "ref", "pose", "scenario", "time", "random", "input", "click", "visible", "capture2", "test", "profile", "write"]),
 
     tree(opts?: { depth?: number; limit?: number }): R<TreeNode[]> {
         return _safe(() => {
@@ -620,6 +896,34 @@ const _bridge: WebEngineBridgeV1 = Object.freeze({
         return _safe(() => (_app() ? _visible(opts) : _fail("no-app", "no running application.")));
     },
 
+    tests(): R<{ name: string; file?: string }[]> {
+        return _safe(() => _ok(ScenarioTest._list()));
+    },
+
+    runTest(name: string, opts?: { maxFrames?: number }): Promise<R<TestRun>> {
+        return _runTest(name, opts);
+    },
+
+    profile(frames: number): Promise<R<ProfileSummary>> {
+        return _profile(frames);
+    },
+
+    set(path: string, value: unknown): R<{ diff: FieldDiff }> {
+        return _write(() => _set(path, value));
+    },
+
+    call(idOrRef: string, component: string, method: string, args?: unknown[]): R<{ returned: unknown }> {
+        return _write(() => _call(idOrRef, component, method, args));
+    },
+
+    addComponent(idOrRef: string, type: string): R<{ diff: FieldDiff }> {
+        return _write(() => _addComponent(idOrRef, type));
+    },
+
+    removeComponent(idOrRef: string, type: string): R<{ diff: FieldDiff }> {
+        return _write(() => _removeComponent(idOrRef, type));
+    },
+
     types(): R<string[]> {
         return _safe(() => _ok([...TypeRegistry.all]));
     },
@@ -635,18 +939,25 @@ const _bridge: WebEngineBridgeV1 = Object.freeze({
  */
 export class RuntimeBridge {
     /**
+     * With `write: true` the bridge may also change the scene (`set`, `call`, `addComponent`, `removeComponent`); without it those answer `locked`.
      * Opens the lock and publishes `globalThis.__webengine_bridge__` once (non-writable, non-configurable; it reads the current app, so it survives dispose/reload). Call it before the scenario loads.
      * Returns false, with a warning, once scenario code is running.
      */
-    public static enable(): boolean {
-        if (!HostLock.open()) {
+    public static enable(opts?: { write?: boolean }): boolean {
+        if (!(opts?.write ? HostLock.openWrite() : HostLock.open())) {
             console.warn("[RuntimeBridge] enable refused: the host lock is frozen (scenario code is running or the player froze it).");
             return false;
         }
+        _engineTypes ??= new Set(TypeRegistry.all);
         if (!(_GLOBAL in globalThis)) {
             Object.defineProperty(globalThis, _GLOBAL, { value: _bridge, writable: false, configurable: false, enumerable: false });
         }
         return true;
+    }
+
+    /** Replaces the type names counted as the engine's own (what `call` refuses); `undefined` takes a fresh snapshot at the next `enable`. Tests only. @internal */
+    public static _setEngineTypes(names: readonly string[] | undefined): void {
+        _engineTypes = names && new Set(names);
     }
 
     /** Host or player: freezes the lock as it is, so no later code can open it. Harmless if called by a scenario. */

@@ -206,7 +206,7 @@ export { SpriteRenderer, SpriteBillboardMode } from "./core/components/SpriteRen
 // Diagnostic
 // =====================
 export { Debug, type LogEntry } from './core/diagnostics/Debug';
-export { RuntimeBridge, type WebEngineBridgeV1, type R, type TreeNode, type BridgeErrorCode } from './core/diagnostics/RuntimeBridge';
+export { RuntimeBridge, type WebEngineBridgeV1, type R, type TreeNode, type BridgeErrorCode, type FieldDiff, type TestRun, type ProfileSummary } from './core/diagnostics/RuntimeBridge';
 export { MemoryProfiler, type MemoryReport } from './core/diagnostics/MemoryProfiler';
 export {
     Benchmark,
@@ -356,6 +356,7 @@ export { PointerEventData } from "./core/ui/PointerEventData";
 export { Scenario } from "./core/scenario/Scenario";
 export { ScenarioBehaviour } from "./core/scenario/ScenarioBehaviour";
 export { ScenarioAssets } from "./core/scenario/ScenarioAssets";
+export { ScenarioTest, type TestContext, type Expectation, type TestBody } from "./core/testing/ScenarioTest";
 export { ScenarioCategory, ScenarioLoadState } from "./core/scenario/ScenarioTypes";
 export type {
     IScenarioManifest,
@@ -570,6 +571,7 @@ import { PointerEventData } from "./core/ui/PointerEventData";
 
 import { Scenario } from "./core/scenario/Scenario";
 import { ScenarioBehaviour } from "./core/scenario/ScenarioBehaviour";
+import { ScenarioTest } from "./core/testing/ScenarioTest";
 import { ScenarioAssets } from "./core/scenario/ScenarioAssets";
 import { ScenarioCategory, ScenarioLoadState } from "./core/scenario/ScenarioTypes";
 
@@ -700,7 +702,7 @@ const WebEngineTS = {
     MemoryProfiler, Benchmark, Profiler, Debug, RuntimeBridge,
 
     // Scenario
-    Scenario, ScenarioBehaviour, ScenarioAssets,
+    Scenario, ScenarioBehaviour, ScenarioAssets, ScenarioTest,
     ScenarioCategory, ScenarioLoadState,
 } as const;
 
