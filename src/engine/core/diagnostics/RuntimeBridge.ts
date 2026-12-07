@@ -8,6 +8,16 @@ import { ScenarioBehaviour } from "../scenario/ScenarioBehaviour.ts";
 import { SceneManager } from "../SceneManager.ts";
 import { SceneSerializer, type SerializedGameObject } from "../serialization/SceneSerializer.ts";
 import { Random } from "../math/Random.ts";
+import { Rect } from "../math/Rect.ts";
+import { Vector2 } from "../math/Vector2.ts";
+import { Vector3 } from "../math/Vector3.ts";
+import { Input, type InjectedInput } from "../Input.ts";
+import { Camera } from "../components/Camera.ts";
+import type { Transform } from "../Transform.ts";
+import { Renderer } from "../rendering/Renderer.ts";
+import { EventSystem } from "../ui/EventSystem.ts";
+import { Selectable } from "../ui/Selectable.ts";
+import { UIBehaviour } from "../ui/UIBehaviour.ts";
 import { Time } from "../Time.ts";
 import { Debug, type LogEntry } from "./Debug.ts";
 import { HostLock } from "./HostLock.ts";
@@ -53,6 +63,11 @@ export type BridgeQuery = {
     limit?: number;
 };
 
+export type ClickResult = { clicked: boolean; reason?: "inactive" | "not-interactable" | "covered" | "not-ui"; at: { x: number; y: number } };
+export type VisibleHit = { ref: string; path: string; rect: { x: number; y: number; w: number; h: number }; depth: number };
+export type CaptureOptions = { camera?: string; object?: string; width?: number; height?: number; type?: "png" | "jpeg" };
+export type CaptureResult = { dataUrl: string; width: number; height: number };
+
 /** The read-only surface a host opens and an external driver queries. Version 1. */
 export type WebEngineBridgeV1 = {
     readonly version: 1;
@@ -65,7 +80,9 @@ export type WebEngineBridgeV1 = {
     /** The running scenario's class and public fields (depth 2, cycles cut, size capped). */
     scenario(): R<{ class: string; fields: Record<string, unknown> }>;
     logs(sinceSeq?: number): R<ReturnType<typeof Debug.capture.read>>;
+    /** The whole frame as a data URL (legacy form); with options, one camera's view or one object cropped from the frame, scaled to fit `width` x `height` (default 512, at most 2048). */
     capture(type?: "png" | "jpeg"): Promise<R<string>>;
+    capture(opts: CaptureOptions): Promise<R<CaptureResult>>;
     memory(): R<MemoryReport>;
     types(): R<string[]>;
     build(): R<IEngineBuildInfo>;
@@ -82,6 +99,18 @@ export type WebEngineBridgeV1 = {
     timeScale(x?: number): R<{ timeScale: number }>;
     /** Seeds `Random`; the sequence then repeats. */
     seed(s: number): R<{ seed: number }>;
+    /**
+     * Queues up to 1000 synthetic events, applied at the start of the next frame (also under `pause` + `step`).
+     * `key` is a `KeyCode` value ("Space", "KeyW"); `x`/`y` are canvas-relative pixels; `dy` is in wheel notches, up positive.
+     */
+    input(events: InjectedInput[]): R<{ queued: number }>;
+    /**
+     * Presses and releases the UI element at `idOrRef` through the real EventSystem: pointer to its centre, down, one frame, up, one frame.
+     * Needs the loop paused. A refusal is `clicked: false` with the reason and sends no event.
+     */
+    click(idOrRef: string): R<ClickResult>;
+    /** Objects with a renderer that `camera` (default main) sees, nearest first, with screen boxes in canvas-relative pixels. */
+    visible(opts?: { camera?: string; limit?: number }): R<VisibleHit[]>;
 };
 
 const _GLOBAL = "__webengine_bridge__";
@@ -95,6 +124,10 @@ const _FIELD_ITEMS = 50;
 const _FIELD_STRING = 200;
 const _FIELD_NODES = 500;
 const _REF = /^n\d+$/;
+const _INPUT_CAP = 1000;
+const _CAPTURE_CAP = 2048;
+const _CAPTURE_DEFAULT = 512;
+const _VISIBLE_LIMIT = 100;
 
 const _ok = <T>(value: T, truncated?: boolean): R<T> => (truncated ? { ok: true, value, truncated } : { ok: true, value });
 const _fail = (code: BridgeErrorCode, message: string): { ok: false; code: BridgeErrorCode; message: string } => ({ ok: false, code, message });
@@ -295,9 +328,152 @@ async function _dataUrl(blob: Blob): Promise<string> {
     return `data:${blob.type || "application/octet-stream"};base64,${btoa(bin)}`;
 }
 
+const _goOf = (idOrRef: unknown): GameObject | null => (typeof idOrRef === "string" ? (_find(idOrRef) ?? _byRef(idOrRef)) : null);
+
+type Box = { x0: number; y0: number; x1: number; y1: number; depth: number };
+
+/** Screen box of the visible renderers among `gos` as `cam` sees them; null when none is in front of the camera. */
+function _boxOf(gos: GameObject[], cam: Camera): Box | null {
+    const box: Box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, depth: Infinity };
+    for (const go of gos) {
+        if (!go.activeInHierarchy || (cam.cullingMask & (1 << go.layer)) === 0) continue;
+        for (const r of go.getAllComponents()) {
+            if (!(r instanceof Renderer) || !r.isVisible || r.localBounds.isEmpty()) continue;
+            const b = r.bounds, lo = b.min, hi = b.max;
+            let seen = false;
+            for (let i = 0; i < 8; i++) {
+                const p = cam.worldToScreenPoint(new Vector3(i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z));
+                if (!(p.z > 0)) continue;
+                seen = true;
+                box.x0 = Math.min(box.x0, p.x); box.x1 = Math.max(box.x1, p.x);
+                box.y0 = Math.min(box.y0, p.y); box.y1 = Math.max(box.y1, p.y);
+            }
+            if (seen) box.depth = Math.min(box.depth, cam.worldToScreenPoint(b.center).z);
+        }
+    }
+    return box.x1 >= box.x0 ? box : null;
+}
+
+const _onScreen = (b: Box, cam: Camera): boolean => b.x1 > 0 && b.y1 > 0 && b.x0 < cam.pixelWidth && b.y0 < cam.pixelHeight;
+
+function _subtree(go: GameObject): GameObject[] {
+    const out: GameObject[] = [];
+    const add = (g: GameObject): void => { out.push(g); _children(g).forEach(add); };
+    add(go);
+    return out;
+}
+
+/** The UI element a click on `go` means: its control, else any UI component. */
+function _uiOf(go: GameObject): UIBehaviour | null {
+    const ui = go.getAllComponents().filter((c): c is UIBehaviour => c instanceof UIBehaviour);
+    return ui.find(c => c instanceof Selectable) ?? ui[0] ?? null;
+}
+
+/** Centre of the element in canvas-relative screen pixels, the space `Input.mousePosition` uses. */
+function _centre(ui: UIBehaviour): { x: number; y: number } {
+    const r = ui.rectTransform.getScreenRect(new Rect());
+    const p = new Vector2(r.x + r.width / 2, r.y + r.height / 2);
+    ui.canvas?.canvasToScreenPoint(p, p);
+    return { x: p.x, y: p.y };
+}
+
+function _within(hit: UIBehaviour, target: UIBehaviour): boolean {
+    for (let t: Transform | null = hit.transform; t; t = t.parent) if (t === target.transform) return true;
+    return false;
+}
+
+function _click(app: Application, idOrRef: string): R<ClickResult> {
+    const go = _goOf(idOrRef);
+    if (!go) return _fail("not-found", `no object at "${String(idOrRef)}".`);
+    if (!app._isHostPaused) return _fail("not-supported", "click needs the loop paused: call pause first.");
+    const ui = _uiOf(go);
+    if (!ui) return _ok({ clicked: false, reason: "not-ui", at: { x: 0, y: 0 } });
+    const at = _centre(ui);
+    const refuse = (reason: NonNullable<ClickResult["reason"]>): R<ClickResult> => _ok({ clicked: false, reason, at });
+    if (!go.activeInHierarchy || !ui.isActiveAndEnabled) return refuse("inactive");
+    if (ui instanceof Selectable ? !ui.isInteractable() : !ui._groupInteractable()) return refuse("not-interactable");
+    const surface = (app as { canvas?: { clientWidth?: number; clientHeight?: number } }).canvas;
+    const w = surface?.clientWidth ?? 0, h = surface?.clientHeight ?? 0;
+    if (!Number.isFinite(at.x + at.y) || (w > 0 && h > 0 && (at.x < 0 || at.y < 0 || at.x > w || at.y > h))) {
+        return _fail("not-supported", "the element's centre is outside the canvas.");
+    }
+    const hit = EventSystem._probe(new Vector2(at.x, at.y));
+    if (!hit || !_within(hit, ui)) return refuse("covered");
+
+    const dt = Time.fixedDeltaTime;
+    Input._inject([{ type: "pointermove", ...at }, { type: "pointerdown", ...at }]);
+    const down = app._hostStep(1, dt);
+    Input._inject([{ type: "pointerup", ...at }]);
+    const up = app._hostStep(1, dt);
+    const error = down.error ?? up.error;
+    return error ? _fail("error", error.message) : _ok({ clicked: true, at });
+}
+
+const _cameraFor = (id: string | undefined): Camera | null => (id === undefined ? Camera.main : _goOf(id)?.getComponent(Camera) ?? null);
+
+function _visible(opts: { camera?: string; limit?: number } | undefined): R<VisibleHit[]> {
+    if (opts !== undefined && (typeof opts !== "object" || opts === null || (opts.camera !== undefined && typeof opts.camera !== "string"))) {
+        return _fail("bad-args", "opts must be { camera?: string, limit?: number }.");
+    }
+    const cam = _cameraFor(opts?.camera);
+    if (!cam) return _fail("not-found", opts?.camera === undefined ? "no active camera." : `no camera at "${opts.camera}".`);
+    const limit = typeof opts?.limit === "number" && opts.limit >= 1 ? Math.min(Math.floor(opts.limit), _MAX_LIMIT) : _VISIBLE_LIMIT;
+    const hits: VisibleHit[] = [];
+    _walk((go, path) => {
+        const b = _boxOf([go], cam);
+        if (b && _onScreen(b, cam)) hits.push({ ref: _ref(go), path, rect: { x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 }, depth: b.depth });
+        return true;
+    });
+    hits.sort((a, c) => a.depth - c.depth);
+    return _ok(hits.slice(0, limit), hits.length > limit);
+}
+
+type CropPlan = { crop?: { x: number; y: number; w: number; h: number }; maxWidth: number; maxHeight: number };
+
+function _cropPlan(o: CaptureOptions): R<CropPlan> {
+    const dims = [o.width, o.height];
+    if (dims.some(v => v !== undefined && (typeof v !== "number" || !(v >= 1)))) return _fail("bad-args", "width and height must be numbers >= 1.");
+    if (dims.some(v => v !== undefined && v > _CAPTURE_CAP)) return _fail("capped", `width and height are at most ${_CAPTURE_CAP}.`);
+    if ((o.camera !== undefined && typeof o.camera !== "string") || (o.object !== undefined && typeof o.object !== "string")) {
+        return _fail("bad-args", "camera and object must be paths or refs.");
+    }
+    const cam = _cameraFor(o.camera);
+    if (!cam) return _fail("not-found", o.camera === undefined ? "no active camera." : `no camera at "${o.camera}".`);
+    const [w, h] = dims;
+    const size = { maxWidth: w ?? (h === undefined ? _CAPTURE_DEFAULT : Infinity), maxHeight: h ?? (w === undefined ? _CAPTURE_DEFAULT : Infinity) };
+    if (o.object !== undefined) {
+        const go = _goOf(o.object);
+        if (!go) return _fail("not-found", `no object at "${o.object}".`);
+        const b = _boxOf(_subtree(go), cam);
+        if (!b || !_onScreen(b, cam)) return _fail("not-supported", "the object is not on screen.");
+        const x = Math.max(0, b.x0), y = Math.max(0, b.y0);
+        return _ok({ ...size, crop: { x, y, w: Math.min(cam.pixelWidth, b.x1) - x, h: Math.min(cam.pixelHeight, b.y1) - y } });
+    }
+    const vp = cam.viewport;
+    if (o.camera === undefined || !(vp.width > 0 && vp.height > 0)) return _ok(size);
+    const sw = cam.pixelWidth / vp.width, sh = cam.pixelHeight / vp.height;
+    return _ok({ ...size, crop: { x: vp.x * sw, y: (1 - vp.y - vp.height) * sh, w: cam.pixelWidth, h: cam.pixelHeight } });
+}
+
+async function _captureWith(o: CaptureOptions): Promise<R<CaptureResult>> {
+    const plan = _safe<CropPlan>(() => {
+        if (!_app()) return _fail("no-app", "no running application.");
+        if (typeof o !== "object" || o === null) return _fail("bad-args", "capture options must be an object.");
+        if (Time.frameCount === 0) return _fail("no-frame", "the scenario has not rendered a frame yet.");
+        return _cropPlan(o);
+    });
+    if (!plan.ok) return plan;
+    try {
+        const r = await _app()!._captureSized({ type: o.type === "jpeg" ? "image/jpeg" : "image/png", ...plan.value });
+        return _ok({ dataUrl: await _dataUrl(r.blob), width: r.width, height: r.height });
+    } catch (e) {
+        return _fail("error", _msg(e));
+    }
+}
+
 const _bridge: WebEngineBridgeV1 = Object.freeze({
     version: 1 as const,
-    features: Object.freeze(["query", "ref", "pose", "scenario", "time", "random"]),
+    features: Object.freeze(["query", "ref", "pose", "scenario", "time", "random", "input", "click", "visible", "capture2"]),
 
     tree(opts?: { depth?: number; limit?: number }): R<TreeNode[]> {
         return _safe(() => {
@@ -351,7 +527,9 @@ const _bridge: WebEngineBridgeV1 = Object.freeze({
         return _safe(() => _ok(Debug.capture.read(sinceSeq)));
     },
 
-    async capture(type: "png" | "jpeg" = "png"): Promise<R<string>> {
+    capture: (async (arg: "png" | "jpeg" | CaptureOptions = "png"): Promise<R<string> | R<CaptureResult>> => {
+        if (typeof arg === "object" && arg !== null) return _captureWith(arg);
+        const type = arg;
         const gate = _safe<string>(() => {
             if (!_app()) return _fail("no-app", "no running application.");
             if (Time.frameCount === 0) return _fail("no-frame", "the scenario has not rendered a frame yet.");
@@ -364,7 +542,7 @@ const _bridge: WebEngineBridgeV1 = Object.freeze({
         } catch (e) {
             return _fail("error", _msg(e));
         }
-    },
+    }) as WebEngineBridgeV1["capture"],
 
     memory(): R<MemoryReport> {
         return _safe(() => _ok(MemoryProfiler.snapshot()));
@@ -420,6 +598,26 @@ const _bridge: WebEngineBridgeV1 = Object.freeze({
             Random.seed(s);
             return _ok({ seed: s });
         });
+    },
+
+    input(events: InjectedInput[]): R<{ queued: number }> {
+        return _safe(() => {
+            if (!_app()) return _fail("no-app", "no running application.");
+            if (Array.isArray(events) && events.length > _INPUT_CAP) return _fail("capped", `at most ${_INPUT_CAP} events per call.`);
+            const bad = Input._inject(events);
+            return bad ? _fail("bad-args", bad) : _ok({ queued: events.length });
+        });
+    },
+
+    click(idOrRef: string): R<ClickResult> {
+        return _safe(() => {
+            const app = _app();
+            return app ? _click(app, idOrRef) : _fail("no-app", "no running application.");
+        });
+    },
+
+    visible(opts?: { camera?: string; limit?: number }): R<VisibleHit[]> {
+        return _safe(() => (_app() ? _visible(opts) : _fail("no-app", "no running application.")));
     },
 
     types(): R<string[]> {
