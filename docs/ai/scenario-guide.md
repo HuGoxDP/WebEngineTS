@@ -120,6 +120,17 @@ cd ScenarioCreator
 npm run build -- --scenario <Name>      # ReleaseScenarios/<Name>.zip
 ```
 
+An AI assistant builds and runs any scenario folder (also one outside `Scenarios/`) with the
+WebEngineTS-Agent tools, as the MCP server `webengine` or the `wetools` CLI: `scenario_build` (does it
+compile?), `scenario_run` (`frames`, `shots`), then `scene_tree` / `query` / `inspect` / `logs` in an open
+session. Errors come back as `diagnostics` with `scripts/<File>.ts:<line>`. The engine does not depend on
+that repo; this is only a pointer.
+
+### Check UI at runtime
+
+`inspect` on a UI object's path (e.g. `HUD/FPS Label`) shows its `text`; `query {with:["UIText"]}`
+finds every label.
+
 A host loads the ZIP: `await app.loadScenarioFromBuffer(zipArrayBuffer)` (also
 `loadScenarioFromUrl`, `loadScenarioFromManifest`). Scripts run as `blob:` modules, so the page
 needs `script-src blob:`.
