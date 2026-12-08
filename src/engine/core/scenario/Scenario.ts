@@ -25,6 +25,12 @@ import type { StreamingAssetSourceOptions } from "../assets/StreamingAssetSource
 import { AssetPriority, toScenarioManifest } from "../assets/StreamingManifest.ts";
 import { BuildInfo } from "../BuildInfo.ts";
 import { refuseUnreadableManifestVersion, warnIfBuiltForNewerEngine } from "./ManifestVersions.ts";
+
+/** Rejection `run()` gives when an `unload()` raced its pending `awake()`. */
+const _TEARDOWN_DURING_AWAKE =
+    "[Scenario] Unloaded during awake: the scenario was torn down before " +
+    "its entry point finished initialising.";
+
 /**
  * Regex to match ES module import/export specifiers.
  *
@@ -272,20 +278,15 @@ export class Scenario extends EngineObject {
     }
 
     /**
-     * Set the moment {@link unload} runs while a pending `import()` of a
-     * script (inside {@link _importRemainingScripts}) has not yet settled:
-     * the import is released into a host that has already torn the scenario
-     * down, so the remainder of `run` must stop quietly rather than report
-     * a "failed to load" the host did not ask for.
-     *
-     * Distinct from `unload()` itself: an `unload()` during the *async
-     * awake* (MS-3 AC-22, `tests/ScenarioAwaitAwake.test.ts`) is a host
-     * teardown the host is allowed to observe — `run` rejects so the loop
-     * can stand down. This flag is set **only** by the catch inside
-     * {@link _importRemainingScripts}, so it never fires when a script
-     * import is not in flight.
+     * Per-run token. `run()` takes one; `unload()` bumps it, so every `await`
+     * in the run can tell whether *this* run was torn down.
      */
-    private _importAborted: boolean = false;
+    private _runToken: number = 0;
+
+    /** Whether the run that took `token` was torn down by an `unload()`. */
+    private _torn(token: number): boolean {
+        return token !== this._runToken || this._isUnloaded();
+    }
 
     /** Progress callback. */
     private _onProgressCallback?: (progress: IScenarioLoadProgress) => void;
@@ -598,6 +599,11 @@ export class Scenario extends EngineObject {
             return;
         }
 
+        // One token per run: a concurrent `unload()` bumps it so the awaits
+        // below can tell this run was torn down and stop quietly.
+        const token = ++this._runToken;
+        let awakeStarted = false;
+
         // Unload the previous scenario (if any)
         if (Scenario._current && Scenario._current !== this) {
             Scenario._current.unload();
@@ -617,6 +623,7 @@ export class Scenario extends EngineObject {
 
             // Pre-link all scripts — rewrites relative imports to Blob URLs
             await this._prelinkAllScripts();
+            if (this._torn(token)) return;
 
             // Activate asset source for Resources API
             this._assets!._activateAsResourceSource(this._manifest.assets);
@@ -624,74 +631,40 @@ export class Scenario extends EngineObject {
             // Warm what the first frame needs, before the entry point asks for
             // it — so awake()'s own loads hit a cache instead of the network.
             await this._preloadCriticalAssets();
+            if (this._torn(token)) return;
 
             // Build the context that the entry point receives
             const context = this._createContext();
 
-            // Load and instantiate the entry point
-            this._entryPoint = await this._loadEntryPoint();
+            // Load and instantiate the entry point. Checked before the
+            // assignment, so a module built after a teardown is not kept.
+            const entry = await this._loadEntryPoint();
+            if (this._torn(token)) return;
+            this._entryPoint = entry;
 
             this._entryPoint._systemSetResultSink(result => this._deliverResult(result));
 
             // Every other script of the scenario, so its component classes
             // are registered before awake — Unity parity.
-            await this._importRemainingScripts();
-            // An unload during the import releases it into a host that has
-            // already torn the scenario down: nothing left to build, and no
-            // "Failed to run" or per-script "failed to load" the host did not
-            // ask for. Return quietly and let the already-run `unload()`
-            // stand. The flag is set by `_importRemainingScripts` itself, in
-            // both the pre-import check (the host tore the scenario down
-            // before the import was even attempted) and the catch (the host
-            // tore it down while an import was still pending), so the check
-            // here covers both races.
-            if (this._importAborted || this._isUnloaded())
-                return;
+            await this._importRemainingScripts(token);
+            // A teardown during an import releases it into a host that already
+            // tore the scenario down: stop quietly, no "Failed to run" and no
+            // per-script "failed to load" the host did not ask for.
+            if (this._torn(token)) return;
             await this._importTests();
+            if (this._torn(token)) return;
 
-            // Awake — the scenario builds its world here (may be async).
-            // An `unload()` during this await is a host teardown the host
-            // is allowed to observe: MS-3 AC-22 pins that `run` rejects so
-            // the loop can stand down. The teardown nulls `_entryPoint` and
-            // flips `loadState` to `Unloaded`, so a late-resuming `run`
-            // must reject rather than silently continue.
-            //
-            // `_entryPoint` may have been nulled by a concurrent `unload()`
-            // that raced the `await` below: the entry was captured before
-            // the await, so it is still valid, and the state check that
-            // follows turns the late-resume into a rejection.
-            //
-            // The check itself is gated on `_importAborted`: when an
-            // `unload()` raced a *pending script import* (DEBT -62), the
-            // flag is set and the state is `Unloaded`, but the host did
-            // not ask for an awake rejection — the quiet return at the
-            // import boundary already stood the loop down. Only a
-            // teardown that raced the *awake* (MS-3 AC-22) reaches here
-            // with the flag unset, and that is the one that must reject.
+            // Awake — the scenario builds its world here (may be async). A
+            // teardown that raced this await is the host's own: reject with
+            // the teardown error so the loop stands down, but log nothing.
             const entryForInit = this._entryPoint;
             if (entryForInit) {
+                awakeStarted = true;
                 await entryForInit._systemInit(context);
             }
-
-            // An `unload()` ran while `awake` was still pending: the host
-            // already saw its "Unloading" line, and a late-resuming `run`
-            // must reject so the loop stands down — not silently continue
-            // into `_loadEntryScene` and the "Running" log the host did
-            // not ask for. `run` rejects with the teardown, not with an
-            // awake error (the host already owns the state).
-            //
-            // Gated on `_importAborted` so the DEBT -62 quiet path (an
-            // `unload()` during a pending *import*) does not fall through
-            // to this rejection: the import-boundary return already stood
-            // the loop down, and the state is `Unloaded` in both cases.
-            if (
-                !this._importAborted &&
-                this._isUnloaded()
-            ) {
-                throw new Error(
-                    "[Scenario] Unloaded during awake: the scenario was " +
-                    "torn down before its entry point finished initialising.",
-                );
+            if (this._torn(token)) {
+                if (awakeStarted) throw new Error(_TEARDOWN_DURING_AWAKE);
+                return;
             }
 
             // The manifest's own scene, after awake: every script of the
@@ -699,6 +672,8 @@ export class Scenario extends EngineObject {
             // classes the scene names are registered whether or not anything
             // imports their scripts.
             await this._loadEntryScene();
+            // Torn after awake ran: the run cannot finish, so reject quietly.
+            if (this._torn(token)) throw new Error(_TEARDOWN_DURING_AWAKE);
 
             // Entry point and scene are both complete: the loop may drive start.
             this._entryReady = true;
@@ -706,27 +681,15 @@ export class Scenario extends EngineObject {
             console.log(`[Scenario] Running: ${this._manifest.name}`);
 
         } catch (error) {
-            // An `unload()` during a *pending script import* is the only
-            // teardown the host did not ask for: `_importAborted` is set by
-            // the catch inside `_importRemainingScripts` when a pending
-            // import fails because the host has already torn the scenario
-            // down, and it outlives that call so a late-resuming `run` sees
-            // it here and stops quietly.
-            if (this._importAborted) return;
-
-            // An `unload()` during the *async awake* (MS-3 AC-22) is a host
-            // teardown the host is allowed to observe: `run` rejects with
-            // the teardown error so the loop stands down. The state is
-            // already `Unloaded`, so the host owns the teardown; do not log
-            // a "Failed to run" or run the error path (which would unload
-            // again and flip the state to `Error`).
-            const message = error instanceof Error ? error.message : String(error);
-            if (
-                this.loadState === ScenarioLoadState.Unloaded &&
-                message.startsWith("[Scenario] Unloaded during awake")
-            ) {
-                throw error;
+            // A teardown that raced this run: the host saw its "Unloading"
+            // line and owns the state. Log nothing and do not unload again; an
+            // awake still pending rejects so the loop stands down.
+            if (this._torn(token)) {
+                if (awakeStarted) throw new Error(_TEARDOWN_DURING_AWAKE);
+                return;
             }
+
+            const message = error instanceof Error ? error.message : String(error);
             console.error(`[Scenario] Failed to run: ${message}`);
 
             // Nothing half-built survives. This method creates a Scene, installs
@@ -897,6 +860,10 @@ export class Scenario extends EngineObject {
     public unload(): void {
         if (this._loadState === ScenarioLoadState.Unloaded) return;
 
+        // Bump the run token so a run suspended at any await sees this
+        // teardown and stops quietly, even before the state flips below.
+        this._runToken++;
+
         console.log(`[Scenario] Unloading: ${this.name}`);
 
         // 1. Entry point teardown
@@ -948,13 +915,8 @@ export class Scenario extends EngineObject {
         this._timeToFirstFrame = -1;
         this._deferredLoadStarted = false;
 
-        // 6. Update state. `_importAborted` is not touched here: it is set
-        //    only by the catch inside `_importRemainingScripts` (a concurrent
-        //    teardown that raced a pending `import()`), and outlives this
-        //    `unload` call — a late-resuming `run()` reads it there to stop
-        //    quietly. An `unload()` during the async *awake* (MS-3 AC-22)
-        //    leaves the flag untouched, so `run` rejects and the loop stands
-        //    down.
+        // 6. Update state. The token was already bumped at entry, so any run
+        //    suspended at an await sees this teardown and stops quietly.
         this._loadState = ScenarioLoadState.Unloaded;
 
         if (Scenario._current === this) {
@@ -1239,33 +1201,22 @@ export class Scenario extends EngineObject {
      * never evaluated, so failing hard would break scenarios that run today.
      * Its components stay `MissingComponent`; the scenario still runs.
      */
-    private async _importRemainingScripts(): Promise<void> {
+    private async _importRemainingScripts(token: number): Promise<void> {
         const entryPath = `scripts/${this._manifest!.entryPoint}`;
         const paths = [...this._scriptBlobUrlMap.keys()].filter(p => p !== entryPath && !p.startsWith("tests/")).sort();
 
         for (const path of paths) {
             const blobUrl = this._scriptBlobUrlMap.get(path)!;
-            // An `unload()` ran before this import was even attempted: the
-            // host already saw its "Unloading" line, and no import can be a
-            // script failure. Mark the flag so the late-resuming `run()`
-            // stops quietly at the import boundary, then return.
-            if (this._isUnloaded()) {
-                this._importAborted = true;
-                return;
-            }
+            // A teardown before this import was even attempted: stop quietly,
+            // no import can be a script failure.
+            if (this._torn(token)) return;
             try {
                 await import(/* @vite-ignore */ blobUrl);
             } catch (error) {
-                // An `unload()` ran while this import was pending (a host
-                // teardown, not a script failure): the host already saw its
-                // "Unloading" line, and a per-script "failed to load" would
-                // be noise it did not ask for. Mark the flag so the late
-                // resume of `run()` stops quietly, then return.
-                if (this._isUnloaded()) {
-                    this._importAborted = true;
-                    return;
-                }
-                // A plain script failure: log it and keep going.
+                // A teardown that raced this import is not a script failure:
+                // the host saw its "Unloading" line, so log nothing. A plain
+                // failure is logged and skipped.
+                if (this._torn(token)) return;
                 const message = error instanceof Error ? error.message : String(error);
                 console.error(`[Scenario] Script "${path}" failed to load: ${message}`);
             }
