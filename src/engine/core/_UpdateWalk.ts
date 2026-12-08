@@ -89,6 +89,11 @@ export function _addPendingStarts(delta: number): void {
     _pendingStarts += delta;
 }
 
+/** @internal The raw counter, so a caller that builds throwaway behaviours can put it back. */
+export function _pendingStartsCount(): number {
+    return _pendingStarts;
+}
+
 /** @internal */
 export function _hasPendingStarts(): boolean {
     return _pendingStarts > 0;
