@@ -54,7 +54,14 @@ export type TreeNode = {
 
 export type Pose = { position: [number, number, number]; rotation: [number, number, number, number]; scale: [number, number, number] };
 
-export type QueryHit = { ref: string; path: string; name: string; components: string[] };
+/** What decides whether an object is drawn, beyond being active. `renderer` and `camera` are absent when the object has none. */
+export type RenderState = {
+    layer: number;
+    renderer?: { enabled: boolean; materials: { opacity: number; transparent: boolean }[] };
+    camera?: { cullingMask: number };
+};
+
+export type QueryHit ={ ref: string; path: string; name: string; components: string[] };
 
 export type BridgeQuery = {
     name?: string;
@@ -92,7 +99,7 @@ export type WebEngineBridgeV1 = {
     readonly features: readonly string[];
     tree(opts?: { depth?: number; limit?: number }): R<TreeNode[]>;
     /** `idOrRef` is a hierarchy path or an `n<id>` ref. */
-    get(idOrRef: string): R<SerializedGameObject & { ref: string; parent: string | null; activeInHierarchy: boolean; world: Pose }>;
+    get(idOrRef: string): R<SerializedGameObject & { ref: string; parent: string | null; activeInHierarchy: boolean; world: Pose } & RenderState>;
     query(q?: BridgeQuery): R<QueryHit[]>;
     /** The running scenario's class and public fields (depth 2, cycles cut, size capped). */
     scenario(): R<{ class: string; fields: Record<string, unknown> }>;
@@ -374,6 +381,25 @@ async function _dataUrl(blob: Blob): Promise<string> {
 }
 
 const _goOf = (idOrRef: unknown): GameObject | null => (typeof idOrRef === "string" ? (_find(idOrRef) ?? _byRef(idOrRef)) : null);
+
+/** Every Renderer subclass counts (mesh, sprite, line, instanced); UI and particles are not Renderers. Several renderers: enabled if any is, materials joined. */
+function _renderState(go: GameObject): RenderState {
+    const out: RenderState = { layer: go.layer };
+    const comps = go.getAllComponents();
+    const renderers = comps.filter((c): c is Renderer => c instanceof Renderer);
+    if (renderers.length > 0) {
+        out.renderer = {
+            enabled: renderers.some(r => r.enabled),
+            materials: renderers.flatMap(r => r._readActiveMaterials().map(m => {
+                const t = m._internalThreeMaterial;
+                return { opacity: t?.opacity ?? 1, transparent: t?.transparent ?? false };
+            })),
+        };
+    }
+    const cam = comps.find((c): c is Camera => c instanceof Camera);
+    if (cam) out.camera = { cullingMask: cam.cullingMask };
+    return out;
+}
 
 type Box = { x0: number; y0: number; x1: number; y1: number; depth: number };
 
@@ -749,7 +775,7 @@ async function _profile(frames: unknown): Promise<R<ProfileSummary>> {
 
 const _bridge: WebEngineBridgeV1 = Object.freeze({
     version: 1 as const,
-    features: Object.freeze(["query", "ref", "pose", "scenario", "time", "random", "input", "click", "visible", "capture2", "test", "profile", "write"]),
+    features: Object.freeze(["query", "ref", "pose", "scenario", "time", "random", "input", "click", "visible", "capture2", "test", "profile", "write", "render-state"]),
 
     tree(opts?: { depth?: number; limit?: number }): R<TreeNode[]> {
         return _safe(() => {
@@ -780,6 +806,7 @@ const _bridge: WebEngineBridgeV1 = Object.freeze({
                 parent: parent ? _ref(parent.gameObject) : null,
                 activeInHierarchy: go.activeInHierarchy,
                 world: _pose(go),
+                ..._renderState(go),
             });
         });
     },

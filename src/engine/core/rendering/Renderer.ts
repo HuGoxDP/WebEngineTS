@@ -456,6 +456,16 @@ export abstract class Renderer extends Behaviour implements LayerCullable {
         return this._sharedMaterials;
     }
 
+    /**
+     * The materials in use right now, without cloning (unlike {@link materials}).
+     * For read-only diagnostics.
+     *
+     * @internal
+     */
+    public _readActiveMaterials(): readonly Material[] {
+        return this._getActiveMaterials();
+    }
+
     // ==================== VIRTUAL SYNC HOOKS ====================
     // Subclasses override these to push material changes into their
     // specific Three.js object type (Mesh, Line, etc.).
