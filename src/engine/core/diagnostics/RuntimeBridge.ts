@@ -13,7 +13,14 @@ import { Vector2 } from "../math/Vector2.ts";
 import { Vector3 } from "../math/Vector3.ts";
 import { Input, type InjectedInput } from "../Input.ts";
 import { Camera } from "../components/Camera.ts";
-import type { Transform } from "../Transform.ts";
+import { Transform } from "../Transform.ts";
+import * as THREE from "three";
+import { Physics } from "../../physics/Physics.ts";
+import { RaycastHit } from "../../physics/RaycastHit.ts";
+import { _addPendingStarts, _pendingStartsCount } from "../_UpdateWalk.ts";
+import { Ray } from "../math/Ray.ts";
+import { getAllFields } from "../reflection/Decorators.ts";
+import { ValueSerializer } from "../serialization/ValueSerializer.ts";
 import { Renderer } from "../rendering/Renderer.ts";
 import { EventSystem } from "../ui/EventSystem.ts";
 import { Selectable } from "../ui/Selectable.ts";
@@ -75,6 +82,9 @@ export type BridgeQuery = {
     limit?: number;
 };
 
+export type RayTarget = { x: number; y: number; camera?: string } | { origin: [number, number, number]; direction: [number, number, number] };
+export type RayHit = { ref: string; path: string; distance: number; point: [number, number, number]; source: "collider" | "mesh" };
+
 export type ClickResult = { clicked: boolean; reason?: "inactive" | "not-interactable" | "covered" | "not-ui"; at: { x: number; y: number } };
 export type VisibleHit = { ref: string; path: string; rect: { x: number; y: number; w: number; h: number }; depth: number };
 export type CaptureOptions = { camera?: string; object?: string; width?: number; height?: number; type?: "png" | "jpeg" };
@@ -135,6 +145,14 @@ export type WebEngineBridgeV1 = {
     click(idOrRef: string): R<ClickResult>;
     /** Objects with a renderer that `camera` (default main) sees, nearest first, with screen boxes in canvas-relative pixels. */
     visible(opts?: { camera?: string; limit?: number }): R<VisibleHit[]>;
+    /**
+     * What lies under a screen point (`x`,`y` in canvas pixels from the top-left, through `camera`, default main) or along a world ray.
+     * Colliders answer with their nearest hit (`source: "collider"`), active enabled renderers with a mesh hit each (`"mesh"`);
+     * the list is nearest first, and without `all` only its first entry is returned. Read-only; no layer mask.
+     */
+    raycast(target: RayTarget, opts?: { maxDistance?: number; all?: boolean }): R<{ hits: RayHit[] }>;
+    /** Default field values of the registered component `type`, built detached: no GameObject, no Awake, no scene change. `omitted` names fields that could not be read. */
+    defaults(type: string): R<{ type: string; fields: Record<string, unknown>; omitted?: string[] }>;
     /** Tests the scenario registered with `ScenarioTest.define` (loaded only when the host opened the bridge before the scenario). */
     tests(): R<{ name: string; file?: string }[]>;
     /**
@@ -501,6 +519,98 @@ function _visible(opts: { camera?: string; limit?: number } | undefined): R<Visi
 
 type CropPlan = { crop?: { x: number; y: number; w: number; h: number }; maxWidth: number; maxHeight: number };
 
+const _num3 = (v: unknown): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every(n => typeof n === "number" && Number.isFinite(n));
+const _RAY_HITS = 100;
+
+/** Resolves the target to an engine-space ray, or the refusal. */
+function _rayOf(t: unknown): R<Ray> {
+    const o = (typeof t === "object" && t !== null ? t : {}) as Record<string, unknown>;
+    if ("origin" in o || "direction" in o) {
+        if (!_num3(o.origin) || !_num3(o.direction)) return _fail("bad-args", "origin and direction must be [x, y, z] arrays of finite numbers.");
+        const d = new Vector3(...o.direction);
+        if (d.magnitude() === 0) return _fail("bad-args", "direction must not be zero.");
+        return _ok(new Ray(new Vector3(...o.origin), d));
+    }
+    const { x, y, camera } = o;
+    if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x + y) || (camera !== undefined && typeof camera !== "string")) {
+        return _fail("bad-args", "target must be { x, y, camera? } (finite pixels) or { origin, direction }.");
+    }
+    const cam = _cameraFor(camera);
+    if (!cam) return _fail("not-found", camera === undefined ? "no active camera." : `no camera at "${camera}".`);
+    if (x < 0 || y < 0 || x > cam.pixelWidth || y > cam.pixelHeight) return _fail("bad-args", `the point is outside the canvas (${cam.pixelWidth} x ${cam.pixelHeight}).`);
+    return _ok(cam.screenPointToRay(new Vector2(x, y)));
+}
+
+function _raycast(target: unknown, opts: { maxDistance?: number; all?: boolean } | undefined): R<{ hits: RayHit[] }> {
+    if (opts !== undefined && (typeof opts !== "object" || opts === null)) return _fail("bad-args", "opts must be { maxDistance?: number, all?: boolean }.");
+    const far = opts?.maxDistance ?? Infinity;
+    if (typeof far !== "number" || !(far > 0) || (opts?.all !== undefined && typeof opts.all !== "boolean")) {
+        return _fail("bad-args", "maxDistance must be a number > 0 and all a boolean.");
+    }
+    const r = _rayOf(target);
+    if (!r.ok) return r;
+    const ray = r.value;
+
+    const found: { go: GameObject; distance: number; point: [number, number, number]; source: RayHit["source"] }[] = [];
+    const col = new RaycastHit();
+    if (Physics.raycast(ray, col, far) && col.gameObject) {
+        found.push({ go: col.gameObject, distance: col.distance, point: [col.point.x, col.point.y, col.point.z], source: "collider" });
+    }
+
+    // Renderers hang under the scene's handedness mirror: the ray crosses into three space with z negated.
+    const rc = new THREE.Raycaster(
+        new THREE.Vector3(ray.origin.x, ray.origin.y, -ray.origin.z),
+        new THREE.Vector3(ray.direction.x, ray.direction.y, -ray.direction.z).normalize(), 0, far,
+    );
+    Transform._syncAllDirty();
+    const paths = new Map<GameObject, string>();
+    _walk((go, path) => {
+        paths.set(go, path);
+        if (!go.activeInHierarchy) return true;
+        for (const c of go.getAllComponents()) {
+            const obj = c instanceof Renderer && c.enabled ? (c as unknown as { _internalRenderObject: THREE.Object3D | null })._internalRenderObject : null;
+            if (!obj) continue;
+            obj.updateWorldMatrix(true, true);
+            const hit = rc.intersectObject(obj, true)[0];
+            if (hit) found.push({ go, distance: hit.distance, point: [hit.point.x, hit.point.y, -hit.point.z], source: "mesh" });
+        }
+        return true;
+    });
+
+    found.sort((a, b) => a.distance - b.distance);
+    const take = opts?.all ? found.slice(0, _RAY_HITS) : found.slice(0, 1);
+    const hits = take.map(h => ({ ref: _ref(h.go), path: paths.get(h.go) ?? "", distance: h.distance, point: h.point, source: h.source }));
+    return _ok({ hits }, !!opts?.all && found.length > _RAY_HITS);
+}
+
+function _defaults(type: unknown): R<{ type: string; fields: Record<string, unknown>; omitted?: string[] }> {
+    const ctor = typeof type === "string" ? TypeRegistry.get(type) : null;
+    if (!ctor || !(ctor.prototype instanceof Component)) return _fail("not-found", `"${String(type)}" is not a registered component type (see types()).`);
+    // The throwaway instance must leave no trace: not in the object registry, not in the Start counter.
+    const mark = EngineObject._idMark();
+    const pending = _pendingStartsCount();
+    try {
+        // A bare shell stands in for the GameObject, so nothing reaches the scene; a constructor that needs more throws.
+        const comp = new (ctor as new (g: GameObject) => Component)(Object.create(GameObject.prototype) as GameObject);
+        const fields: Record<string, unknown> = {};
+        const omitted: string[] = [];
+        for (const f of getAllFields(ctor as never)) {
+            if (!f.serialize) continue;
+            try {
+                fields[f.name] = ValueSerializer.serialize((comp as unknown as Record<string, unknown>)[f.name], f.type, undefined, f.elementType);
+            } catch {
+                omitted.push(f.name);
+            }
+        }
+        return _ok(omitted.length ? { type: type as string, fields, omitted } : { type: type as string, fields });
+    } catch (e) {
+        return _fail("not-supported", `${type as string} cannot be built without a GameObject: ${_msg(e)}`);
+    } finally {
+        EngineObject._discardSince(mark);
+        _addPendingStarts(pending - _pendingStartsCount());
+    }
+}
+
 function _cropPlan(o: CaptureOptions): R<CropPlan> {
     const dims = [o.width, o.height];
     if (dims.some(v => v !== undefined && (typeof v !== "number" || !(v >= 1)))) return _fail("bad-args", "width and height must be numbers >= 1.");
@@ -775,7 +885,7 @@ async function _profile(frames: unknown): Promise<R<ProfileSummary>> {
 
 const _bridge: WebEngineBridgeV1 = Object.freeze({
     version: 1 as const,
-    features: Object.freeze(["query", "ref", "pose", "scenario", "time", "random", "input", "click", "visible", "capture2", "test", "profile", "write", "render-state"]),
+    features: Object.freeze(["query", "ref", "pose", "scenario", "time", "random", "input", "click", "visible", "capture2", "test", "profile", "write", "render-state", "raycast", "defaults"]),
 
     tree(opts?: { depth?: number; limit?: number }): R<TreeNode[]> {
         return _safe(() => {
@@ -921,6 +1031,14 @@ const _bridge: WebEngineBridgeV1 = Object.freeze({
 
     visible(opts?: { camera?: string; limit?: number }): R<VisibleHit[]> {
         return _safe(() => (_app() ? _visible(opts) : _fail("no-app", "no running application.")));
+    },
+
+    raycast(target: RayTarget, opts?: { maxDistance?: number; all?: boolean }): R<{ hits: RayHit[] }> {
+        return _safe(() => (_app() ? _raycast(target, opts) : _fail("no-app", "no running application.")));
+    },
+
+    defaults(type: string): R<{ type: string; fields: Record<string, unknown>; omitted?: string[] }> {
+        return _safe(() => _defaults(type));
     },
 
     tests(): R<{ name: string; file?: string }[]> {

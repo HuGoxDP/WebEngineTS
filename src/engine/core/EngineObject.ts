@@ -55,6 +55,16 @@ export class EngineObject {
      * Global registry of all living EngineObjects.
      * Uses Map for O(1) lookup by instanceID.
      */
+    /** @internal The id the next EngineObject will take; pair with {@link _discardSince}. */
+    public static _idMark(): number {
+        return EngineObject._nextInstanceID;
+    }
+
+    /** @internal Drops every registry entry issued at or after `mark`, for objects built and thrown away; ids are not reused. */
+    public static _discardSince(mark: number): void {
+        for (const id of [...EngineObject._registry.keys()]) if (id >= mark) EngineObject._registry.delete(id);
+    }
+
     private static readonly _registry: Map<number, WeakRef<EngineObject>> = new Map();
 
     /** Objects marked as DontDestroyOnLoad */
