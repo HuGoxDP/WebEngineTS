@@ -38,6 +38,8 @@ the benchmark suite reads this file to decide whether it has to re-measure.
 
 - **Security: `__webengine_bridge__` can no longer be shadowed, deleted or redefined by scenario code** (non-configurable once published), and `Debug.capture._reset()` is no longer on the object a scenario can reach. Scenario scripts now carry a `//# sourceURL` with their ZIP path, so `Debug` stacks and `RuntimeBridge.logs` name the file instead of a `blob:` URL. Bridge v1 surface unchanged.
 
+- **A component reordered during `update` now takes effect without skipping or double-running a component.** `GameObject.setComponentIndex` replaces the component list instead of splicing it, so a loop already iterating it finishes the frame in the order it started and the new order is seen from the next frame; `fixedUpdate` and `lateUpdate` behave the same, and a refused move leaves the list untouched.
+
 ---
 
 ### Added

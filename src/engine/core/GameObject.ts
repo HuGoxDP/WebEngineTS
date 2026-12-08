@@ -859,6 +859,9 @@ export class GameObject extends EngineObject {
      * Unity offers this only to editor code (`ComponentUtility.MoveComponentUp` /
      * `MoveComponentDown`) — it is what the Inspector's "Move Up" / "Move Down"
      * call. The Transform is not in the list and always stays first.
+     *
+     * The array is replaced rather than spliced in place, so a loop already
+     * iterating it finishes the frame in the order it started with.
      */
     public setComponentIndex(component: Component, index: number): boolean {
         const from = this._components.indexOf(component);
@@ -866,8 +869,10 @@ export class GameObject extends EngineObject {
 
         const to = Math.max(0, Math.min(index, this._components.length - 1));
         if (to !== from) {
-            this._components.splice(from, 1);
-            this._components.splice(to, 0, component);
+            const reordered = this._components.slice();
+            reordered.splice(from, 1);
+            reordered.splice(to, 0, component);
+            this._components = reordered;
         }
         return true;
     }
