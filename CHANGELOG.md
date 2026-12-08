@@ -40,6 +40,8 @@ the benchmark suite reads this file to decide whether it has to re-measure.
 
 - **A component reordered during `update` now takes effect without skipping or double-running a component.** `GameObject.setComponentIndex` replaces the component list instead of splicing it, so a loop already iterating it finishes the frame in the order it started and the new order is seen from the next frame; `fixedUpdate` and `lateUpdate` behave the same, and a refused move leaves the list untouched.
 
+- **A scenario torn down while it is still loading stops quietly.** `unload()` and `Application.dispose()` called while `run()` is still awaiting pre-linking, preload, a script import, `awake()` or the entry scene now abort the run with no spurious `console.error`, no second scene unload and no unhandled rejection; a teardown during `awake()` rejects `run()` with a single "Unloaded during awake" error.
+
 ---
 
 ### Added
